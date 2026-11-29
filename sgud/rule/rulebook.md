@@ -37,6 +37,7 @@
 
 ## 3. 範圍外(本套件不處理,由他套件或使用端處理)
 
+- 排程器與建構器自身對 `srLog` 之呼叫:屬 w-data-scheduler(1.0.79 起接住同步拋錯與 reject、錯誤訊息遮憑證)與 w-dwdata-builder(其 `move-data-to-current` 之 `warn` 於 1.1.47 未接住 reject);本套件只處理自己之呼叫(R-LOG-01),不包裝 `srLog` 後再轉交下游。
 - 逐項處理之失敗隔離(單項失敗不中止本輪)、各項是否成功之判定與本輪結果物件之產生:屬 w-data-scheduler(1.0.77 起);本套件依結果決定 `fdDwStorage` 之搬移(R-WD-03、R-WD-04)並轉傳結果(R-WD-06)。
 - `fdDwAttime → fdDwCurrent` 之更新(1.1.46 起只收處理成功之項):屬 w-dwdata-builder;`WDwdataFtp` 預設比對基準為 `fdDwStorage`,使用端若自給以其他儲存區為基準之 `funGetCurrent` 須自行留意。
 - 以鏡像方式同步 `downloadFiles` 結果之使用端(清單內沒有即刪除):須自行處理 `failed` 內之檔案(例如沿用前次檔案),否則失敗之檔會被視為已刪除。
@@ -88,3 +89,12 @@
 | 條號 | 規則 | 判準 / 對應測試 | 狀態 |
 |---|---|---|---|
 | R-PK-01 | **嚴**(`getFpItem`:結果夾、其來源檔、`fdDwAttime` 索引檔):主鍵值字串化後須通過 `isItemName`(`isEntry`;Windows 另拒冒號),且組出之路徑嚴格位於該資料夾內(`isInside`),使用核對通過之值;不合者預設 `funAdd`、`funModify`、`funRemove` 拋固定訊息 `invalid primary key: …`(不回顯主鍵值)使該項列 `failed`,索引檔不寫,不中止本輪。**既有檔**(`getFpLocal`:儲存與暫存資料夾之沿用、搬移、還原):`isLocalName`(Windows 同嚴者;其他平台容許反斜線之舊檔名)且位於資料夾內,不合者不操作任何檔。不沿用 `isSavable` 之尾端點空白與保留名條件(該類名稱照原名操作) | `test/unit-itemKey.test.mjs` | 已做;非 Windows 之案於 Linux 容器實跑;NTFS 8.3 短名不處理 |
+
+## 8. 呼叫使用端紀錄函數與回呼(`src/genCallSrLog.mjs`)
+
+> 需求出處:排程第 709、710 項之下游配合(w-data-scheduler 1.0.79 起對自己之呼叫接住紀錄函數之拋錯與 reject;本套件自己之呼叫比照)。
+> 盤點指令(`src` 內呼叫紀錄函數者應只有 `genCallSrLog.mjs` 一處):`git grep -nF "srLog[level](" -- src` 為 1 處;`git grep -nE "^[^/*]*\bsrLog\??\.(info|warn|error)\(" -- src` 為 0 處。
+
+| 條號 | 規則 | 判準 / 對應測試 | 狀態 |
+|---|---|---|---|
+| R-LOG-01 | 本套件自己呼叫使用端紀錄函數(`downloadFiles` 之 `info`、`error`;`WDwdataFtp` 下載與搬移步驟之 `info`、`error`)一律經 `genCallSrLog(srLog, level, useShowLog)`(單一擁有者):同步拋錯與回傳之 Promise(含 thenable)被 reject 皆接住,下載、搬移與本輪結果不受影響,不成為未處理之 rejection,不等待其完成;失敗時於 console 輸出固定訊息 `srLog.<level> failed`(不含原錯誤,故無外來文字須遮罩;`console.log` 本身拋錯亦不外拋;字樣同 w-data-scheduler),`WDwdataFtp` 依 `useShowLog`(含轉入 `downloadFilesCore` 第 4 參數者),`downloadFiles` 無此設定一律輸出。`warn` 本套件不呼叫。其他使用端回呼:`onTrace`、`funLog` 經 wsemi 之 `getTrace`、`getOptReader` 呼叫(其內已接住兩種失敗);`funAfterStart`、`funBeforeEnd`、`funDownload`、`funGetCurrent` 之拋錯與 reject 依約定交排程器作階段失敗(R-WD-06),不攔截 | `test/unit-srLogFail.test.mjs`(各案於子行程 `test/lib/srLogFailChild.mjs` 執行,回報未處理之 rejection 與例外):同步、async、thenable × `downloadFiles`、`WDwdataFtp` 完成之輪與取消之輪 × `useShowLog`;`console.log` 拋錯;FTP;正常、resolve、永不完成之對照 | 已做 |

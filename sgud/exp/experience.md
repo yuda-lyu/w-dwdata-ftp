@@ -20,6 +20,13 @@
 7. **測試中之外部事件同步**:下載失敗、重連失敗、整輪逾時等情境皆以 `opt.onTrace` 事件為同步點(例如於 `fail` 事件當下變更假伺服器之故障設定、推進假時鐘),不以延時;真實計時器之案(`timeFile` 停滯)門檻取 3000ms,遠大於本機小檔於負載下之下載耗時。
 8. **新增之 src 檔與換行**:`src/` 兩個既有檔為 CRLF(`.editorconfig`),整檔重寫後須轉回 CRLF(否則整檔 diff);`Edit` 工具改既有 CRLF 檔時會保留換行。
 
+## 紀錄函數之拋錯與 reject(2026-11-29,排程第 709、710 項下游配合,w-data-scheduler 1.0.79)
+
+1. **未處理之 rejection 以子行程測**:行程層級之 `unhandledRejection` 於 mocha 內會被當成當下案例之未捕捉例外;子行程自行記錄並回報(同時收 `console.log`),斷言明確且改前改後可直接對照。改前碼之同步拋錯使整輪取消(`error at proc-callfun-download`)或使搬移階段多一筆 `proc-callfun-beforeEnd` 錯誤。
+2. **thenable 回傳值之鑑別力**:舊寫法把 thenable 原樣丟掉(無人呼叫其 `then`)不會成為未處理之 rejection,整輪案對舊碼亦綠;鑑別力來自「console 須出現固定訊息」之斷言(`downloadFiles` 各案),「只接原生 Promise」之變異由此轉紅。
+3. **整輪案受下游相依影響**:排程器 1.0.78 自己之紀錄呼叫不接 reject,整輪案須排程器 1.0.79 才能歸因於本套件;只升傳遞相依用 `npm update w-data-scheduler`(`package.json` 不改,頂層 `wsemi` 隨之升版,依 update-pks 核對)。
+4. **建構器仍有一處未接**:`w-dwdata-builder` 1.1.47 之 `move-data-to-current` 只以 `try` 包同步拋錯;自給 `funGetCurrent` 多回一筆無數據檔之刪除項且某新增項失敗即可觸發(本機探測,非常設測試)。
+
 ## 排程器單項失敗不中止本輪之下游配合(2026-11-28,w-data-scheduler 1.0.77、w-dwdata-builder 1.1.46,Gitea #216)
 
 1. **升排程器後之紅案形狀**:斷言「僅 1 筆 error」之案轉紅(2 個失敗項各 1 筆);斷言「壞檔之後之檔被略過」之案可能仍綠(只斷言「不是全部搬入」),須改為精確序列、精確搬入集合,否則過時案名與寬鬆斷言一起留下。

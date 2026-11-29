@@ -20,6 +20,7 @@ import fsCleanFolder from 'wsemi/src/fsCleanFolder.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
+import genCallSrLog from './genCallSrLog.mjs'
 
 
 /**
@@ -55,7 +56,7 @@ import chkServerName from './chkServerName.mjs'
  * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果)，否則reject且不下載
  * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串
  * @param {Object} [opt={}] 輸入設定物件，預設{}；非預期之輸入視為未給改用預設
- * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null
+ * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null；紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響下載(不等待其完成)，並於console輸出固定訊息'srLog.info failed'或'srLog.error failed'(不含原錯誤)
  * @param {Integer} [opt.retry=2] 輸入各檔下載失敗後最多重試次數之非負整數，0代表不重試，預設2(各檔最多下載1+2次)
  * @param {Integer} [opt.retryInterval=2000] 輸入重試前等待毫秒數之非負整數，預設2000
  * @param {Integer} [opt.timeFile=100000] 輸入w-ftp各操作之時限毫秒數之正整數，經WFtp之timeLimit傳給w-ftp，其中下載為每檔自傳輸開始起計(另有查詢遠端檔案資訊、列舉、連線、quit等操作各自計時，非單次嘗試之總和)，逾時視為該次失敗，預設100000(100s)
@@ -108,7 +109,8 @@ let downloadFiles = async(st, fdDwStorageTemp, opt = {}) => {
 
 
 //downloadFilesCore, downloadFiles之本體, 供WDwdataFtp使用: 另回傳namesRejected(名稱被拒之伺服器回報名稱), 只可與本機既有檔名比對, 不可用以組路徑, 亦不對外交出
-let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}) => {
+//useShowLog, 紀錄函數失敗時是否於console輸出固定訊息, WDwdataFtp轉入其opt.useShowLog; downloadFiles無此設定故一律輸出
+let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) => {
     let errTemp = null
     let isFail = false
 
@@ -118,27 +120,9 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}) => {
     //srLog, 讀取拋錯(存取器)視為未給
     let srLog = rd.read('srLog')
 
-    //srLogInfo
-    let srLogInfo = get(srLog, 'info', null)
-    if (isfun(srLogInfo)) {
-        srLogInfo = (...args) => {
-            return srLog.info(...args)
-        }
-    }
-    else {
-        srLogInfo = () => {}
-    }
-
-    //srLogError
-    let srLogError = get(srLog, 'error', null)
-    if (isfun(srLogError)) {
-        srLogError = (...args) => {
-            return srLog.error(...args)
-        }
-    }
-    else {
-        srLogError = () => {}
-    }
+    //srLogInfo, srLogError, 呼叫使用端紀錄函數(同步拋錯與reject皆接住, 見genCallSrLog)
+    let srLogInfo = genCallSrLog(srLog, 'info', useShowLog)
+    let srLogError = genCallSrLog(srLog, 'error', useShowLog)
 
     //retry, 各檔下載失敗後最多重試次數
     let retry = Number(rd('retry', 2, (v) => iseint(v, { use: 'count' }), 'a non-negative integer', '2'))

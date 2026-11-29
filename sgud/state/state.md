@@ -27,11 +27,18 @@
 | 預設 `funAdd`／`funModify` 先寫新結果、後移除舊項目 | R-FSE-04 | 已做(2026-11-29,尚未發布) | `test/unit-resultWrite.test.mjs` |
 | 預設 `funRemove` 只刪實體資料夾;結果位置存在而非實體資料夾者該項失敗,不存在視為已刪除 | R-FSE-05 | 已做(2026-11-29,尚未發布);`fdResult` 本身不可用時刪除項視為已刪除(限制) | `test/unit-fsError.test.mjs`(8 案) |
 | 主鍵值用於本機路徑前檢查 | R-PK-01 | 已做(2026-11-29,尚未發布) | `test/unit-itemKey.test.mjs` |
+| 本套件呼叫 `srLog.info`／`error` 之拋錯與 reject 皆接住 | R-LOG-01 | 已做(2026-11-29,排程第 709、710 項下游配合,尚未發布) | `test/unit-srLogFail.test.mjs` |
 
 ## 依賴與版本
 
-- `w-ftp ^1.0.83`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.84`(列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕);`w-dwdata-builder ^1.1.47`(帶 `w-data-scheduler` 1.0.78;單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
-- 套件 `version` 本輪未動(現為 1.1.51;破壞性變更由發布流程決定版號)。
+- `w-ftp ^1.0.83`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.84`(列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕);`w-dwdata-builder ^1.1.47`(其相依範圍 `w-data-scheduler ^1.0.78`;單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
+- `package-lock.json` 現鎖 `w-data-scheduler` 1.0.79(接住紀錄函數與監聽函數之拋錯、錯誤訊息遮憑證)與 `wsemi` 1.9.85(`fsCopyFile` 目標即來源時不寫;`fsSyncFolder` 拒收含連結之來源、拒收來源與目標相同或互相包含)。`package.json` 未改。
+- 套件 `version` 本輪未動(現為 1.1.52;破壞性變更由發布流程決定版號)。
+
+## 最近一次驗證(2026-11-29,紀錄函數之失敗;w-data-scheduler 1.0.79、wsemi 1.9.85)
+
+- Windows `npm test` 206 通過、4 略過(非 Windows 專屬 2、無檔案符號連結權限 1、具名管道 1)、0 失敗。
+- `test/unit-srLogFail.test.mjs` 22 案對改前 `src` 14 紅 8 綠(綠者為對照案與 thenable 之整輪案),改後 22 綠;連跑 20 次皆 22／0;對 `src/` 植入 16 項單點變異全被殺;eslint 0;`.jsdoc` 無 ERROR(輸出導至暫存夾,`docs/` 未動);非 Windows 本輪未實跑。
 
 ## 最近一次驗證(2026-11-29,預設 `funRemove` 非實體資料夾、假 FTP 伺服器)
 
@@ -63,6 +70,8 @@
 
 ## 已知缺口與待辦
 
+- `w-dwdata-builder` 1.1.47 自身呼叫之 `srLog.warn`(事件 `move-data-to-current`)其 reject 未接住,仍成為未處理之 rejection(本套件不繞過;待建構器之新版,再升 `w-dwdata-builder`)。
+- 使用端既有 lockfile 鎖在 `w-data-scheduler` 1.0.78 者,其排程器階段之紀錄呼叫仍不接住,須自行更新。
 - 名稱檢查不涵蓋 macOS 之大小寫與 Unicode 正規化衝突、NTFS 8.3 短名(同 w-ftp);w-ftp 若對外提供名稱檢查,改用之並刪 `src/chkServerName.mjs` 之判準部分。
 - 全量模式僅改大小寫且刪除舊名未處理成功者,若於下一次成功輪前伺服器移除該檔或改回原名,新名之 `funRemove` 不會被呼叫(R-WD-08 限制)。
 - `fdResult/<id>` 為連結資料夾、或 `<id>/<id>` 位置為資料夾者,預設 `funAdd`／`funModify` 該項每輪失敗(R-FSE-04;README〈Breaking changes〉)。
