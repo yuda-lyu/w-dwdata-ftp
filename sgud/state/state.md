@@ -7,7 +7,7 @@
 | 功能 | 規則 | 現況 | 測試 |
 |---|---|---|---|
 | `downloadFiles` 逐檔下載、重試、重連 | R-DL-01~03、R-DL-06 | 已做:各檔依 `retry`/`retryInterval` 重試,重試用盡列入 `failed`,不留殘檔 | `test/unit-downloadFail.test.mjs` |
-| 整輪失敗(連線/ls/重連/全部失敗/清空失敗) | R-DL-04 | 已做;「殘檔刪不掉」「起手清空失敗」之 reject 路徑未涵蓋(無法以假伺服器觸發) | 同上 |
+| 整輪失敗(連線/ls/重連/全部失敗/清空失敗) | R-DL-04 | 已做;「殘檔刪不掉」之 reject 路徑未涵蓋(無法以假伺服器觸發);起手清空失敗已涵蓋(`unit-fsError`) | 同上、`test/unit-fsError.test.mjs` |
 | 回傳 `{ files, failed }` | R-DL-05 | 已做(破壞性變更,無相容層) | 同上 |
 | `st.fdDownloadTemp` 位置檢查 | R-DL-07 | 已做(含 w-ftp 預設暫存區) | 同上 |
 | `timeFile`、`timeRound` | R-DL-08 | 已做(預設 100000ms、0) | 同上 |
@@ -28,12 +28,19 @@
 | 預設 `funRemove` 只刪實體資料夾;結果位置存在而非實體資料夾者該項失敗,不存在視為已刪除 | R-FSE-05 | 已做(2026-11-29,尚未發布);`fdResult` 本身不可用時刪除項視為已刪除(限制) | `test/unit-fsError.test.mjs`(8 案) |
 | 主鍵值用於本機路徑前檢查 | R-PK-01 | 已做(2026-11-29,尚未發布) | `test/unit-itemKey.test.mjs` |
 | 本套件呼叫 `srLog.info`／`error` 之拋錯與 reject 皆接住 | R-LOG-01 | 已做(2026-11-29,排程第 709、710 項下游配合,尚未發布) | `test/unit-srLogFail.test.mjs` |
+| 名稱、落點、資料夾與 `{ error }` 檢查改用 wsemi(`isFileName`、`isPathInside`、`fsIsFolder`、`chkFsResult`);固定訊息加 `code` | R-WS-04、R-SN-01～03、R-PK-01、R-FSE-01、R-FSE-02、R-FSE-05 | 已做(2026-11-29,排程第 725、728、731 項下游配合,尚未發布);Windows 另拒 `< > " \| ? *` 與控制字元 | `unit-serverName`、`unit-itemKey`、`unit-fsError`、`unit-serverNameDownload` |
 
 ## 依賴與版本
 
-- `w-ftp ^1.0.83`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.84`(列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕);`w-dwdata-builder ^1.1.47`(其相依範圍 `w-data-scheduler ^1.0.78`;單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
-- `package-lock.json` 現鎖 `w-data-scheduler` 1.0.79(接住紀錄函數與監聽函數之拋錯、錯誤訊息遮憑證)與 `wsemi` 1.9.85(`fsCopyFile` 目標即來源時不寫;`fsSyncFolder` 拒收含連結之來源、拒收來源與目標相同或互相包含)。`package.json` 未改。
-- 套件 `version` 本輪未動(現為 1.1.52;破壞性變更由發布流程決定版號)。
+- `w-ftp ^1.0.84`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.86`(本庫用其 `isFileName`、`isPathInside`、`chkFsResult`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕);`w-dwdata-builder ^1.1.48`(其相依範圍含 `w-data-scheduler` 1.0.79;單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
+- `package-lock.json` 現鎖 `w-data-scheduler` 1.0.79(接住紀錄函數與監聽函數之拋錯、錯誤訊息遮憑證)與 `wsemi` 1.9.86。
+- 套件 `version` 本輪未動(現為 1.1.54;破壞性變更由發布流程決定版號)。
+
+## 最近一次驗證(2026-11-29,判定改用 wsemi;wsemi 1.9.86)
+
+- Windows `npm test` 221 通過、4 略過(非 Windows 專屬 2、無檔案符號連結權限 1、具名管道 1)、0 失敗;改動之 6 個測試檔連跑 10 次皆 98／0。
+- 新增與改寫之 7 個測試檔對改前 `src`:舊依賴 35 紅 141 綠、新依賴 34 紅(差者為掛載點型 `funRemove` 案,升版本身即使其失敗)。
+- 對 `src/` 植入 44 項單點變異:43 殺、1 項等價(`removeOthers` 實體資料夾分支改回 `lstat().isDirectory()`,Node 24 上對掛載點型連結之 `rmSync` 與 `rmdirSync` 結果相同)。eslint 0;`.jsdoc` 無 ERROR(輸出導至暫存夾,`docs/` 未動);非 Windows 僅以平台參數驗,未實跑。
 
 ## 最近一次驗證(2026-11-29,紀錄函數之失敗;w-data-scheduler 1.0.79、wsemi 1.9.85)
 
@@ -72,7 +79,9 @@
 
 - `w-dwdata-builder` 1.1.47 自身呼叫之 `srLog.warn`(事件 `move-data-to-current`)其 reject 未接住,仍成為未處理之 rejection(本套件不繞過;待建構器之新版,再升 `w-dwdata-builder`)。
 - 使用端既有 lockfile 鎖在 `w-data-scheduler` 1.0.78 者,其排程器階段之紀錄呼叫仍不接住,須自行更新。
-- 名稱檢查不涵蓋 macOS 之大小寫與 Unicode 正規化衝突、NTFS 8.3 短名(同 w-ftp);w-ftp 若對外提供名稱檢查,改用之並刪 `src/chkServerName.mjs` 之判準部分。
+- 名稱檢查不涵蓋 macOS 之大小寫與 Unicode 正規化衝突、NTFS 8.3 短名。
+- 資料夾選項(`fdDwStorageTemp`、`fdDwStorage`、`fdDwAttime`)本身為掛載點型目錄連結者每輪取消(wsemi 之判定;README〈Breaking changes〉);實際掛載磁碟區至資料夾之情形未實機驗。
+- 逐項函數與下載階段之事件只帶固定訊息,系統錯誤碼不外露(R-FSE-02)。
 - 全量模式僅改大小寫且刪除舊名未處理成功者,若於下一次成功輪前伺服器移除該檔或改回原名,新名之 `funRemove` 不會被呼叫(R-WD-08 限制)。
 - `fdResult/<id>` 為連結資料夾、或 `<id>/<id>` 位置為資料夾者,預設 `funAdd`／`funModify` 該項每輪失敗(R-FSE-04;README〈Breaking changes〉)。
 - 預設 `funAdd`／`funModify` 移除舊項目失敗而下輪前來源改回舊版者,結果夾停在新版(R-FSE-04 限制)。

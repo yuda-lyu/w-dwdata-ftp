@@ -3,20 +3,35 @@ import assert from 'assert'
 import chkServerName from '../src/chkServerName.mjs'
 
 
-//伺服器回報之名稱用於本機路徑前之檢查(src/chkServerName.mjs)之單元測試, 判準見sgud/rule/rulebook.md之R-SN-01～R-SN-03與downloadFiles之JSDoc
+//伺服器回報之名稱用於本機路徑前之檢查(src/chkServerName.mjs)之單元測試, 判準見sgud/rule/rulebook.md之R-SN-01～R-SN-03與downloadFiles之JSDoc;
+//單一名稱與落點之判定交wsemi之isFileName與isPathInside, 本檔以各平台之參數驗本套件所用之組合(接線: win32Strict、平台、落點)
 describe('serverName', function() {
 
-    let { isEntry, isSavable, isInside, fold, splitNames } = chkServerName
+    let { isStrictInside, fold, splitNames } = chkServerName
 
-    //notEntries, 各平台皆非單一名稱
+    //verdict, 單一名稱經splitNames之分類('ok'可下載, 'ng'拒), 每次只給一個名稱, 不受僅大小寫相異之判定影響
+    let verdict = (name, platform, pm) => {
+        let r = splitNames(platform === 'win32' ? 'C:\\a\\out' : '/a/out', [name], platform, pm || (platform === 'win32' ? path.win32 : path.posix))
+        assert.ok(r.items.length + r.invalid.length === 1 && r.clash.length === 0, '單一名稱須分為恰一類')
+        return r.items.length === 1 ? 'ok' : 'ng'
+    }
+
+    //notEntries, 各平台皆非單一名稱(含非字串: 伺服器名稱須為字串, 數字亦拒)
     let notEntries = [
-        undefined, null, 1, true, {}, ['a'], '', '.', '..', '/', 'a/b', '../x', '../../x', 'a/../../x', '/abs', 'C:/x', 'a/', 'a\0b', '\0',
+        undefined, null, 0, 1, 5n, true, {}, ['a'], Object('a'), '', '.', '..', '/', 'a/b', '../x', '../../x', 'a/../../x', '/abs', 'C:/x', 'a/', 'a\u{0000}b', '\u{0000}',
         '\\', '..\\x', 'a\\b', '\\abs', 'x\\..\\..\\y', 'C:\\x', '\\\\host\\share\\x', //反斜線
+    ]
+
+    //winChars, Windows檔名不允許之字元: 冒號、< > " | ? * 與控制字元0x01～0x1F; 含單獨字元與夾於名稱中
+    let winChars = [
+        ':', '<', '>', '"', '|', '?', '*',
+        ...Array.from({ length: 31 }, (_, i) => String.fromCharCode(i + 1)),
     ]
 
     //winRejects, 單一名稱但Windows無法原樣儲存
     let winRejects = [
         'C:x', 'q:s', 'a.txt:s1', ':x', //冒號
+        'a<b', 'a>b', 'a"b', 'a|b', 'q?.txt', 's*.txt', 'lt<.txt', 'gt>.txt', 'dq".txt', 'pipe|.txt', 'a?', '*', '?', 'tab\t.txt', 'ctl\u{0001}.txt', 'us\u{001F}.txt', 'nl\n', //不允許之字元
         'a.', 'a ', 'a.txt.', 'a.txt ', '.. ', '...', 'a..', ' ', //尾端之點或空白
         'CON', 'con', 'Con', 'PRN', 'AUX', 'NUL', 'nul', 'nul.txt', 'aux.c', 'prn.tar.gz', 'COM0', 'COM1', 'com9', 'COM¹', 'com²', 'Com³',
         'LPT0', 'LPT9', 'lpt1.log', 'LPT¹', 'CONIN$', 'conin$', 'CONOUT$', 'conout$.txt', 'CON .txt', 'nul  .x', //保留裝置名
@@ -25,57 +40,68 @@ describe('serverName', function() {
     //savables, 各平台皆可原樣儲存
     let savables = [
         'a', 'a.txt', '.hidden', '..a', 'a..b', ' a', 'a b.txt', '中文.csv', 'CONSOLE', 'CON1', 'COM', 'COM10', 'LPT', 'LPT10', 'nulx.txt', 'x.nul', 'a.con',
-        'CONIN', 'conout', 'CONIN$x', 'x$', '~x', 'a\'b', 'a;b', 'a%2e%2e', '…', 'a\u00a0', 'a_', 'a-', ' .a',
+        'CONIN', 'conout', 'CONIN$x', 'x$', '~x', 'a\'b', 'a;b', 'a%2e%2e', '…', 'a\u{00A0}', 'a_', 'a-', ' .a', 'del\u{007F}.txt', 'a\u{0080}', 'a#&+=@!,[]{}()^`.txt',
     ]
 
     it('規則R-SN-01: 非字串、空字串、.、..、含/、反斜線或NUL之名稱於各平台皆拒', function() {
         for (let name of notEntries) {
-            let label = JSON.stringify(name) || String(name)
-            assert.ok(isEntry(name) === false, `isEntry須拒: ${label}`)
-            assert.ok(isSavable(name, 'win32') === false, `isSavable(win32)須拒: ${label}`)
-            assert.ok(isSavable(name, 'linux') === false, `isSavable(linux)須拒: ${label}`)
+            let label = typeof name === 'string' ? JSON.stringify(name) : Object.prototype.toString.call(name)
+            for (let platform of ['win32', 'linux', 'darwin']) {
+                assert.ok(verdict(name, platform) === 'ng', `${platform}須拒: ${label}`)
+            }
         }
     })
 
-    it('規則R-SN-02: Windows另拒冒號、尾端之點或空白、保留裝置名(含加副檔名); 非Windows收之', function() {
+    it('規則R-SN-02: Windows另拒冒號、< > " | ? *、控制字元、尾端之點或空白、保留裝置名(含加副檔名); 非Windows收之', function() {
         for (let name of winRejects) {
             let label = JSON.stringify(name)
-            assert.ok(isEntry(name) === true, `isEntry須收: ${label}`)
-            assert.ok(isSavable(name, 'win32') === false, `isSavable(win32)須拒: ${label}`)
-            assert.ok(isSavable(name, 'linux') === true, `isSavable(linux)須收: ${label}`)
-            assert.ok(isSavable(name, 'darwin') === true, `isSavable(darwin)須收: ${label}`)
+            assert.ok(verdict(name, 'win32') === 'ng', `win32須拒: ${label}`)
+            assert.ok(verdict(name, 'linux') === 'ok', `linux須收: ${label}`)
+            assert.ok(verdict(name, 'darwin') === 'ok', `darwin須收: ${label}`)
+        }
+        for (let c of winChars) {
+            for (let name of [c, `x${c}y`, `${c}tail`]) {
+                let label = JSON.stringify(name)
+                assert.ok(verdict(name, 'win32') === 'ng', `win32須拒: ${label}`)
+                assert.ok(verdict(name, 'linux') === 'ok', `linux須收: ${label}`)
+            }
         }
     })
 
-    it('規則R-SN-02: 一般名稱(含前導空白、開頭之點、近似但非保留名者)於各平台皆收, 未給platform時依本機平台', function() {
+    it('規則R-SN-02: 一般名稱(含前導空白、開頭之點、0x7F以上字元、近似但非保留名者)於各平台皆收, 未給platform時依本機平台', function() {
         for (let name of savables) {
             let label = JSON.stringify(name)
-            assert.ok(isSavable(name, 'win32') === true, `isSavable(win32)須收: ${label}`)
-            assert.ok(isSavable(name, 'linux') === true, `isSavable(linux)須收: ${label}`)
+            assert.ok(verdict(name, 'win32') === 'ok', `win32須收: ${label}`)
+            assert.ok(verdict(name, 'linux') === 'ok', `linux須收: ${label}`)
         }
-        assert.ok(isSavable('a:b') === (process.platform !== 'win32'), '未給platform時依process.platform')
+        for (let name of ['a:b', 'a?b', 'a\tb', 'CON']) {
+            let r = splitNames('./rel/dir', [name])
+            assert.ok((r.items.length === 1) === (process.platform !== 'win32'), `未給platform時依process.platform: ${JSON.stringify(name)}`)
+        }
     })
 
-    it('規則R-SN-03: 落點以path.relative判定嚴格位於資料夾內(不含資料夾本身), 不比字串前綴', function() {
+    it('規則R-SN-03: 落點嚴格位於資料夾內(不含資料夾本身, 以名稱..起首者仍在其內), 不比字串前綴; 含NUL之路徑照字串判定', function() {
         let w = path.win32
         let fdW = 'C:\\a\\out'
         for (let [fp, exp] of [
             ['C:\\a\\out\\x', true], ['C:\\a\\out\\..x', true], ['C:\\a\\out\\s\\x', true], ['c:\\A\\OUT\\x', true],
             ['C:\\a\\out', false], ['C:\\a', false], ['C:\\a\\x', false], ['C:\\a\\out-evil\\x', false], ['C:\\a\\out\\..\\x', false], ['D:\\x', false], ['\\\\host\\share\\x', false],
+            ['C:\\a\\out\\n\u{0000}', true], ['C:\\a\\out\\\u{0000}\\x', true], ['C:\\a\\n\u{0000}', false],
         ]) {
-            assert.ok(isInside(fdW, fp, w) === exp, `win32 isInside(${fp})須為${exp}`)
+            assert.ok(isStrictInside(fdW, fp, w) === exp, `win32 isStrictInside(${JSON.stringify(fp)})須為${exp}`)
         }
+        assert.ok(isStrictInside('C:\\a\\\u{0000}', 'C:\\a\\\u{0000}\\x', w) === true, '基準含NUL者同樣照字串判定')
         let p = path.posix
-        for (let [fp, exp] of [['/a/out/x', true], ['/a/out/..x', true], ['/a/out', false], ['/a', false], ['/a/out-evil/x', false], ['/a/out/../x', false], ['/etc/x', false]]) {
-            assert.ok(isInside('/a/out', fp, p) === exp, `posix isInside(${fp})須為${exp}`)
+        for (let [fp, exp] of [['/a/out/x', true], ['/a/out/..x', true], ['/a/Out/x', false], ['/a/out', false], ['/a', false], ['/a/out-evil/x', false], ['/a/out/../x', false], ['/etc/x', false], ['/a/out/\u{0000}', true], ['/a/\u{0000}', false]]) {
+            assert.ok(isStrictInside('/a/out', fp, p) === exp, `posix isStrictInside(${JSON.stringify(fp)})須為${exp}`)
         }
     })
 
     it('splitNames: 可下載者回傳核對通過之絕對路徑, 不可存者列入invalid, 皆保留原順序', function() {
-        let r = splitNames('C:\\a\\out', ['a.txt', '../x', 'nul.txt', 'b.txt', '', undefined, 'C:x'], 'win32', path.win32)
+        let r = splitNames('C:\\a\\out', ['a.txt', '../x', 'nul.txt', 'q?.txt', 'b.txt', '', undefined, 'C:x', 7], 'win32', path.win32)
         assert.deepStrictEqual(r, {
             items: [{ name: 'a.txt', fp: 'C:\\a\\out\\a.txt' }, { name: 'b.txt', fp: 'C:\\a\\out\\b.txt' }],
-            invalid: ['../x', 'nul.txt', '', undefined, 'C:x'],
+            invalid: ['../x', 'nul.txt', 'q?.txt', '', undefined, 'C:x', 7],
             clash: [],
         })
         let r2 = splitNames('./rel/dir', ['a'])
@@ -88,13 +114,16 @@ describe('serverName', function() {
         assert.deepStrictEqual(r.invalid, ['C:..', 'D:y', 'C:.'])
     })
 
-    it('規則R-SN-05: namesKeep取指向同一本機檔之本機檔名(Windows不分大小寫, 其他平台完全相同), 回傳值取自本機清單, 不取含反斜線者', function() {
+    it('規則R-SN-05: namesKeep取指向同一本機檔之本機檔名(Windows不分大小寫, 其他平台完全相同), 回傳值取自本機清單, 不取不能作為單一檔名者', function() {
         let local = ['aux.c', 'Kept.txt', 'other', 'ı', 'a\\b', 'x']
         let rejected = ['AUX.C', 'kept.TXT', 'KEPT.TXT', 'I', 'a\\b', '../x', undefined, null]
         assert.deepStrictEqual(chkServerName.namesKeep(local, rejected, 'win32'), ['aux.c', 'Kept.txt'])
         assert.deepStrictEqual(chkServerName.namesKeep(local, rejected, 'linux'), [])
         assert.deepStrictEqual(chkServerName.namesKeep(local, ['aux.c', 'Kept.txt', 'a\\b', 'x'], 'linux'), ['aux.c', 'Kept.txt', 'x'])
         assert.deepStrictEqual(chkServerName.namesKeep(local, [], 'win32'), [])
+        //本機清單內Windows不能作為單一檔名者: win32不取, linux照取
+        assert.deepStrictEqual(chkServerName.namesKeep(['a?b', 'ok'], ['A?B', 'a?b', 'ok'], 'win32'), ['ok'])
+        assert.deepStrictEqual(chkServerName.namesKeep(['a?b', 'ok'], ['a?b', 'ok'], 'linux'), ['a?b', 'ok'])
     })
 
     it('splitNames: Windows上僅大小寫不同之各名稱全部列入clash, 完全相同之重複與無效名稱不計; 非Windows不查', function() {

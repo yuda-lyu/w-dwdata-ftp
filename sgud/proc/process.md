@@ -7,6 +7,8 @@
 - 全套:`npm test`(mocha,`test/*.test.mjs`)。假伺服器為 `test/lib/fakeSftpServer.mjs`、`test/lib/fakeFtpServer.mjs`(port 給 0 由系統指派,不連任何真實伺服器);各案之資料夾以 `./_<前綴>_*` 建於 cwd 並於測完自刪,測試不得留下 `_*` 資料夾。
 - 故障注入:兩個假伺服器皆提供執行期變更故障設定之 `setFault`(SFTP:中途斷線 `breakOn`、`ls` 失敗、拒絕認證、停滯 `stallOn`;FTP:RETR 回 425、資料連線中途關閉 `truncateRetr`、`ls` 失敗、錯誤回覆附帶文字;兩者:`virtual` 虛擬檔案,列舉時原樣回報任意名稱且不讀寫實體檔)。新增故障形態時,先擴充假伺服器,再寫測試;FTP 之 RETR 錯誤回覆(425)須待資料連線已被接受才關閉資料監聽(`failRetr425`),否則 Linux 上客戶端收到連線重置而非回覆文字。
 - 檔案操作失敗與同名認定類測試(`unit-fsError`、`unit-nameIdentity`)共用 `test/lib/wdEnv.mjs`(沙盒、假伺服器、跑一輪、`mockFs` 故障注入),沙盒建於 `test/_tmp/<案名>/`;建過連結(junction／符號連結)之案須先移除連結本身(Windows `rmdirSync`、其他平台 `unlinkSync`)再刪沙盒。
+- 掛載點型目錄連結之案以 `test/lib/mountLink.mjs` 建立與移除(僅 Windows,非系統管理員可建;做不出者略過):指向處與連結須在不同上層(同一上層內之指向 wsemi 不判為連結),指向處只放在沙盒內,移除一律用 `rmMountLink`(非遞迴,只移除連結本身),不指向磁碟區根。
+- 以替身使 `fs.realpathSync.native` 失敗者須限定該路徑,其餘呼叫照常:wsemi 判定資料夾時亦解析實際路徑,全域失敗會使每個資料夾判定都失敗。
 - 主鍵值與刪除類案(`unit-itemKey`)各資料夾置於沙盒 `l1/` 之下至少 3 層,主鍵值上溯不超過 1 層,另以哨兵檔驗資料夾外不變;此類程式之變異與修前紅只在鏡像根沙盒內跑。
 - 紀錄函數或回呼失敗類案(`unit-srLogFail`)以子行程跑(`test/lib/srLogFailChild.mjs`):子行程記錄 `unhandledRejection`／`uncaughtException` 與 `console.log` 輸出,以一行 JSON 回報,父行程斷言前兩者為空且本輪結果同正常時;整輪之案需 w-data-scheduler 1.0.79 以上(其自身之呼叫舊版不接住 reject)。
 - 改動涉及非 Windows 分支時,以 Linux 容器跑全套(儲存庫唯讀掛載、容器內複製 `src`、`test`),跑完移除容器。
@@ -17,7 +19,7 @@
 
 ## 2. 依賴與設定
 
-- `w-ftp` 須為 `^1.0.75` 以上(下載暫存與大小核對由 w-ftp 負責)。升 w-ftp 時比對其 `src/chkServerName.mjs` 之判準是否變動(內部模組,不引用),有變動即同步 `src/chkServerName.mjs`(R-SN-01～03)。
+- `w-ftp` 須為 `^1.0.75` 以上(下載暫存與大小核對由 w-ftp 負責)。名稱、落點與資料夾之判定來自 wsemi(R-WS-04);升 wsemi 時跑 `unit-serverName`、`unit-itemKey`、`unit-fsError`,並比對 `isFileName`、`isPathInside`、`fsIsFolder` 之 JSDoc 判準有無變動。升版本身可改變行為(例:資料夾判定收嚴),改前版之基準以舊版套件另建鏡像根(含舊版 wsemi、w-ftp、建構器與排程器)分開量。
 - `st.fdDownloadTemp` 不可位於 `fdDwStorageTemp` 內(每輪清空且列為成果)。未給時 w-ftp 預設為 cwd 相對之 `./_wftpDownloadTemp`,測試與使用端皆建議明給。
 - `opt.timeFile`(預設 100000ms)對 SFTP 大檔自 w-ftp 1.0.75 起生效,大檔須自行給較大值;`opt.timeRound` 預設 0(不限),使用端宜依排程週期設定。`timeFile` 為 w-ftp 各操作(下載自傳輸開始起計、查詢遠端檔案資訊、列舉、連線、quit)各自之時限,非單次嘗試之總和:控制連線停滯時,一次嘗試加上失敗後之 quit 與重新連線之 `ls` 驗證,最壞可累計約 3～4 個 `timeFile`;一個一直逾時之壞檔最壞約 (1+`retry`)×(3～4)×`timeFile` + `retry`×`retryInterval`,故 `timeRound` 之實際結束時刻可能晚於設定值至多一次檔案之嘗試。
 

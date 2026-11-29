@@ -99,7 +99,7 @@ describe('resultWrite', function() {
 
         let r = await run(env)
         assert.deepStrictEqual(hit.n, 1)
-        checkFailed(env, r, 'Error: operation failed (code ENOSPC)')
+        checkFailed(env, r, 'can not copy the downloaded file to the result folder')
 
         mocks.splice(0).forEach((m) => m.restore())
         await checkSuccess(env)
@@ -201,7 +201,7 @@ describe('resultWrite', function() {
         })
 
         assert.deepStrictEqual(r.res.failed, [failedOf('modify', 'a.txt')])
-        assert.deepStrictEqual(r.evs, [{ event: 'proc-diff-callfun-modify', id: 'a.txt', msg: 'invalid fpSrc: must be an existing file' }])
+        assert.deepStrictEqual(r.evs, [{ event: 'proc-diff-callfun-modify', id: 'a.txt', msg: 'can not copy the downloaded file to the result folder' }])
         assert.deepStrictEqual(readFiles(env.fd), oldFiles)
     })
 
@@ -229,7 +229,7 @@ describe('resultWrite', function() {
         try {
             let r = await run(env)
             assert.deepStrictEqual(r.res.failed, [failedOf('add', 'a.txt')])
-            assert.deepStrictEqual(r.evs, [{ event: 'proc-add-callfun-add', id: 'a.txt', msg: 'invalid fd: must be a folder or not exist' }])
+            assert.deepStrictEqual(r.evs, [{ event: 'proc-add-callfun-add', id: 'a.txt', msg: 'can not create the result folder' }])
             assert.deepStrictEqual(readFiles(fdOut), [['old.txt', 'old']])
         }
         finally {

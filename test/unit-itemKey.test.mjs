@@ -7,7 +7,7 @@ import { setup, run, resOf, sortRes, readFiles } from './lib/wdEnv.mjs'
 
 
 //規格(sgud/rule/rulebook.md之R-PK-01):
-//1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號), 且組出之路徑嚴格位於該資料夾內
+//1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號、< > " | ? *與控制字元), 且組出之路徑嚴格位於該資料夾內
 //2. 不合者: 預設funRemove、funAdd、funModify拋固定訊息(不回顯主鍵值)使該項列failed, 其他項照常處理; 比對索引不寫其檔; 資料夾外與結果夾內其他項目不變
 //3. 儲存與暫存資料夾之既有檔(沿用、搬移、還原)照原名操作, 惟不得跳出該資料夾; 非Windows含反斜線之舊檔名亦可
 //沙盒: 各資料夾皆在<沙盒>/l1/之下至少3層, 主鍵值上溯1層仍在沙盒內
@@ -28,9 +28,9 @@ describe('itemKey', function() {
         w.fsDeleteFolder(fdRoot)
     })
 
-    //idsBad, 各平台皆拒者; idsBadWin, Windows另拒者
-    let idsBad = ['..', '.', '../x', '../x.txt', 'a/b', 'a\\b', 'n\u0000ul']
-    let idsBadWin = ['ab:cd', 'x:y']
+    //idsBad, 各平台皆拒者; idsBadWin, Windows另拒者(冒號與Windows檔名不允許之字元)
+    let idsBad = ['..', '.', '../x', '../x.txt', 'a/b', 'a\\b', 'n\u{0000}ul']
+    let idsBadWin = ['ab:cd', 'x:y', 'a<b', 'a>b', 'a"b', 'a|b', 'q?.txt', 's*.txt', 'tab\tid', 'ctl\u{0001}', 'us\u{001F}']
     let idsAllBad = () => (isWin ? [...idsBad, ...idsBadWin] : idsBad)
 
     //sentinels, 沙盒內不屬任何項目之檔(相對於l1), 任何一輪皆不得改變
@@ -91,6 +91,7 @@ describe('itemKey', function() {
             funGetCurrent: async() => [...bad, 'ok'].map((id) => ({ id, hash: 'h' })),
         })
 
+        assert.deepStrictEqual(r.res.msgCancel, '') //逐項失敗, 不取消本輪
         assert.deepStrictEqual(r.res.success, { add: ['keep.txt'], modify: [], remove: ['ok'] })
         assert.deepStrictEqual(sortFailed(r.res.failed), failedBad('remove', bad))
         assert.deepStrictEqual(r.evs.map((v) => v.msg), bad.map(() => msgKey))
@@ -118,6 +119,7 @@ describe('itemKey', function() {
                 funGetCurrent: async() => (mode === 'add' ? [] : [...bad, ...good].map((id) => ({ id, hash: 'old' }))),
             })
 
+            assert.deepStrictEqual(r.res.msgCancel, '') //逐項失敗, 不取消本輪
             assert.deepStrictEqual([...r.res.success[mode]].sort(), [...good].sort())
             assert.deepStrictEqual(sortFailed(r.res.failed), failedBad(mode, bad))
             assert.deepStrictEqual(r.evs.map((v) => v.msg), bad.map(() => msgKey))
@@ -211,33 +213,52 @@ describe('itemKey', function() {
         checkSentinels(env)
     })
 
-    it('規則R-PK-01: isItemName於各平台拒空字串、.、..、含/、反斜線或NUL者, Windows另拒冒號, 收一般名稱與可照原名操作者', function() {
-        let { isItemName } = chkServerName
-        for (let platform of ['win32', 'linux']) {
-            for (let name of ['', '.', '..', 'a/b', '../x', 'a\\b', 'a\u0000', undefined, null, 5]) {
-                assert.ok(!isItemName(name, platform), `${platform}須拒`)
+    //acceptItem, 主鍵值經getFpItem組路徑之結果(以平台參數驗各平台, 非Windows於Windows上亦驗), 回傳是否組得路徑
+    let acceptItem = (name, platform) => {
+        let pm = platform === 'win32' ? path.win32 : path.posix
+        return chkServerName.getFpItem(platform === 'win32' ? 'C:\\a\\r' : '/a/r', name, '', platform, pm) !== null
+    }
+
+    it('規則R-PK-01: 主鍵值(字串化)於各平台拒空字串、.、..、含/、反斜線或NUL者, Windows另拒冒號、< > " | ? *與控制字元, 收一般名稱與可照原名操作者', function() {
+        for (let platform of ['win32', 'linux', 'darwin']) {
+            for (let name of ['', '.', '..', 'a/b', '../x', 'a\\b', 'a\u{0000}']) {
+                assert.ok(!acceptItem(name, platform), `${platform}須拒: ${JSON.stringify(name)}`)
             }
-            for (let name of ['a.txt', '..name', '.x', 'x..y', 'aux.c', 'x.', 'x ', 'CON', '...', '.. ']) {
-                assert.ok(isItemName(name, platform), `${platform}須收${name}`)
+            //尾端點或空白與保留裝置名可照原名操作(不設win32Strict); 非字串之主鍵值先字串化
+            for (let name of ['a.txt', '..name', '.x', 'x..y', 'aux.c', 'x.', 'x ', 'CON', 'nul.txt', '...', '.. ', 'del\u{007F}', 'a#&+=@!,[]{}()^`', 5, undefined, null]) {
+                assert.ok(acceptItem(name, platform), `${platform}須收: ${JSON.stringify(name) || String(name)}`)
             }
         }
-        for (let name of ['ab:cd', 'C:', 'x:y:z']) {
-            assert.ok(!isItemName(name, 'win32'), `win32須拒${name}`)
-            assert.ok(isItemName(name, 'linux'), `linux須收${name}`)
+        let winOnly = ['ab:cd', 'C:', 'x:y:z', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', '?', '*', ...Array.from({ length: 31 }, (_, i) => `a${String.fromCharCode(i + 1)}b`)]
+        for (let name of winOnly) {
+            assert.ok(!acceptItem(name, 'win32'), `win32須拒: ${JSON.stringify(name)}`)
+            assert.ok(acceptItem(name, 'linux') && acceptItem(name, 'darwin'), `非Windows須收: ${JSON.stringify(name)}`)
         }
     })
 
-    it('規則R-PK-01: isLocalName於Windows同isItemName, 其他平台另收含反斜線之舊檔名', function() {
-        let { isLocalName, isItemName } = chkServerName
-        for (let name of ['', '.', '..', 'a/b', '../x', 'a\u0000', undefined, null]) {
-            assert.ok(!isLocalName(name, 'win32') && !isLocalName(name, 'linux'), `須拒`)
+    it('規則R-PK-01: isLocalName於Windows判定同主鍵值(惟須為字串), 其他平台另收含反斜線之舊檔名且不套Windows字元限制', function() {
+        let { isLocalName } = chkServerName
+        for (let name of ['', '.', '..', 'a/b', '../x', 'a\u{0000}', undefined, null, 5, true, ['a']]) {
+            assert.ok(!isLocalName(name, 'win32') && !isLocalName(name, 'linux'), `須拒: ${JSON.stringify(name) || String(name)}`)
         }
         for (let name of ['a\\b', '..\\x']) {
             assert.ok(!isLocalName(name, 'win32'), `win32須拒${name}`)
             assert.ok(isLocalName(name, 'linux'), `linux須收${name}`)
         }
-        for (let name of ['a', 'x:y', '...', 'aux.c']) {
-            assert.deepStrictEqual(isLocalName(name, 'win32'), isItemName(name, 'win32'))
+        for (let name of ['x:y', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', 'a\u{0001}b', 'a\tb', 'a\u{001F}b']) {
+            assert.ok(!isLocalName(name, 'win32'), `win32須拒: ${JSON.stringify(name)}`)
+            assert.ok(isLocalName(name, 'linux') && isLocalName(name, 'darwin'), `非Windows須收: ${JSON.stringify(name)}`)
+        }
+        for (let name of ['a', '...', 'aux.c', 'CON', 'x.', 'x ', 'del\u{007F}']) {
+            assert.ok(isLocalName(name, 'win32') && isLocalName(name, 'linux'), `各平台須收: ${JSON.stringify(name)}`)
+        }
+    })
+
+    it('規則R-PK-01: getFpLocal於Windows拒含不允許字元者(不組路徑), 其他平台照組', function() {
+        let { getFpLocal } = chkServerName
+        for (let name of ['a?b', 'x*', 'a\tb', 'ab:cd']) {
+            assert.deepStrictEqual(getFpLocal('C:\\a\\r', name, 'win32', path.win32), null)
+            assert.deepStrictEqual(getFpLocal('/a/r', name, 'linux', path.posix), `/a/r/${name}`)
         }
     })
 
@@ -255,6 +276,7 @@ describe('itemKey', function() {
         assert.deepStrictEqual(getFpItem('/a/r', '', '.json', 'linux', path.posix), null)
         assert.deepStrictEqual(getFpItem('/a/r', ['..'], '', 'linux', path.posix), null)
         assert.deepStrictEqual(getFpItem('C:\\a\\r', 'D:x', '', 'win32', path.win32), null)
+        assert.deepStrictEqual(getFpItem('C:\\a\\r', 'D:x', '', 'linux', path.win32), null) //名稱層放行而解析到他磁碟者, 由落點層擋下
         assert.deepStrictEqual(getFpItem('./rel', 'a'), path.resolve('./rel', 'a'))
     })
 

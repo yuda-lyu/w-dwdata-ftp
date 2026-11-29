@@ -156,16 +156,20 @@ describe('serverNameDownload', function() {
         assert.ok(hits.length === 0, `被拒名稱不得回顯: ${hits.join(' | ')}`)
     }
 
+    //winChars, winCtrls, Windows檔名不允許之字元(< > " | ? *與控制字元)組成之名稱
+    let winChars = ['ESCq?.txt', 'ESCs*.txt', 'ESClt<.txt', 'ESCgt>.txt', 'ESCdq".txt', 'ESCpipe|.txt']
+    let winCtrls = ['ESCctl\u{0001}.txt', 'ESCtab\t.txt', 'ESCus\u{001F}.txt']
+
     //hostileCases, 依傳輸協定列出伺服器回報之名稱, everywhere於各平台皆拒, winOnly僅Windows拒(其他平台為合法檔名), accepted各平台皆收
     let hostileCases = (env, transportation) => {
         let abs = path.resolve(env.fdSbx, 'ESCabs.txt') //沙盒內之絕對路徑(Windows含磁碟代號與反斜線)
         let absSlash = path.resolve(env.fdSbx, 'ESCfs.txt').split(path.sep).join('/')
         let everywhere = ['../ESC1.txt', 'a/../../ESC3.txt', '../../ESC5.txt', '/ESCroot.txt', 'sub/ESCsub.txt', absSlash, abs, '..\\ESC2.txt', 'x\\..\\..\\ESC4.txt']
-        let winOnly = ['C:ESCrel.txt', 'q:ESCq.txt', 'ESCads.txt:s1', 'ESCdot.txt.', 'ESCdots...', '...', 'CON', 'nul.txt', 'aux.c', 'COM1', 'LPT9.log', 'CONIN$']
+        let winOnly = ['C:ESCrel.txt', 'q:ESCq.txt', 'ESCads.txt:s1', 'ESCdot.txt.', 'ESCdots...', '...', 'CON', 'nul.txt', 'aux.c', 'COM1', 'LPT9.log', 'CONIN$', ...winChars]
         if (transportation === 'SFTP') {
-            //FTP之列表解析修剪首尾空白、非ASCII之名稱經FTP傳遞會變形, 故僅SFTP測尾端空白、空字串與上標數字
+            //FTP之列表解析修剪首尾空白、非ASCII之名稱經FTP傳遞會變形, 故僅SFTP測尾端空白、空字串、上標數字與控制字元
             everywhere = [...everywhere, '']
-            winOnly = [...winOnly, 'ESCsp.txt ', 'com².dat']
+            winOnly = [...winOnly, 'ESCsp.txt ', 'com².dat', ...winCtrls]
         }
         let accepted = ['ESCCONSOLE.txt', 'ESC.nulx', '.ESChidden', 'ESC..mid']
         return { everywhere, winOnly, accepted }
@@ -383,6 +387,29 @@ describe('serverNameDownload', function() {
         assert.deepStrictEqual(pick(after), pick(before))
         assert.deepStrictEqual(outsideOf(after), outsideOf(before))
     })
+
+    for (let useExpandOnOldFiles of [false, true]) {
+
+        it(`WDwdataFtp(SFTP, ${useExpandOnOldFiles ? '增量' : '全量'}模式): 伺服器列出含Windows不允許字元之名稱時列入failed而不取消本輪, 其他檔照常下載、處理與搬移(Windows)`, async function() {
+            if (!isWin) {
+                this.skip() //非Windows收之
+            }
+            let env = await setup(`wd_winchar_${useExpandOnOldFiles}`, 'SFTP', { files: { 'a1.txt': 'real-a1', 'a3.txt': 'real-a3' } })
+            let fdsW = fdsOfW(env)
+            let names = [...winChars, ...winCtrls]
+            env.srv.setFault({ virtual: names.map((n) => virtualOf(n)) })
+
+            let r = await runRound(env, fdsW, { useExpandOnOldFiles })
+
+            assert.deepStrictEqual(r.res.msgCancel, '') //逐項失敗, 不取消本輪
+            assert.deepStrictEqual(r.ids.add.sort(), ['a1.txt', 'a3.txt'])
+            assert.deepStrictEqual(digestFirst(fdsW.fdDwStorage), { 'a1.txt': md5(Buffer.from('real-a1')), 'a3.txt': md5(Buffer.from('real-a3')) })
+            assert.deepStrictEqual(r.logs.filter((v) => v.type === 'error' && v.event === 'ftp.syncToLocal'), [{ type: 'error', event: 'ftp.syncToLocal', length: names.length, msg: msgName }])
+            assert.deepStrictEqual(r.logs.filter((v) => v.event === 'ftp.download' || v.event === 'ftp.reconnect'), []) //不嘗試下載亦不重新連線
+            checkNoEcho([r.logs, r.res], names)
+        })
+
+    }
 
     it('downloadFiles(SFTP): 整輪逾時與名稱被拒並存時, 未下載者以原名列入failed, 名稱被拒者列於其後', async function() {
         let env = await setup('expired', 'SFTP')

@@ -268,7 +268,7 @@ describe('nameIdentity', function() {
             }
         })
         assert.ok(m !== null && m.hit() >= 1, '替身須實際被呼叫')
-        assert.deepStrictEqual(r2.errors.filter((v) => v.event === 'move-files-to-storage').map((v) => v.msg), ['Error: operation failed (code EBUSY)'])
+        assert.deepStrictEqual(r2.errors.filter((v) => v.event === 'move-files-to-storage').map((v) => [v.msg, v.code]), [['can not restore a file in fdDwStorageTemp', 'EBUSY']])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1']])
     })
 
@@ -277,10 +277,16 @@ describe('nameIdentity', function() {
         let opt = { useExpandOnOldFiles: true }
         await run(env, opt)
         env.setFiles([['a.txt', 'v2']])
-        let m = mock.method(fs.realpathSync, 'native', () => {
-            let err = new Error(`EPERM: mock failure, realpath '${env.fds.fdDwStorage}/a.txt'`)
-            err.code = 'EPERM'
-            throw err
+        //僅該檔之解析失敗: wsemi判定資料夾時亦解析實際路徑(資料夾之解析須照常)
+        let fpFail = path.resolve(`${env.fds.fdDwStorage}/a.txt`)
+        let ori = fs.realpathSync.native
+        let m = mock.method(fs.realpathSync, 'native', function(p, ...args) {
+            if (path.resolve(String(p)) === fpFail) {
+                let err = new Error(`EPERM: mock failure, realpath '${fpFail}'`)
+                err.code = 'EPERM'
+                throw err
+            }
+            return ori.call(this, p, ...args)
         })
         mocks.push({ restore: () => m.mock.restore() })
 

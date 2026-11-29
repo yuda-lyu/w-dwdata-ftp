@@ -1,4 +1,5 @@
 import fs from 'fs'
+import path from 'path'
 import crypto from 'crypto'
 import { mock } from 'node:test'
 import _ from 'lodash-es'
@@ -557,7 +558,15 @@ describe('downloadFail', function() {
         try {
             let fdIn = `${env.fds.fdDwStorageTemp}/sub_part`
             let msgs = []
-            for (let fd of [env.fds.fdDwStorageTemp, fdIn, `${env.fds.fdDwStorageTemp}/../${_.last(env.fds.fdDwStorageTemp.split('/'))}`]) {
+            let fdsIn = [
+                env.fds.fdDwStorageTemp,
+                fdIn,
+                `${env.fds.fdDwStorageTemp}/../${_.last(env.fds.fdDwStorageTemp.split('/'))}`,
+                `${env.fds.fdDwStorageTemp}/..in`, //名稱以..起首仍在其內
+                `${env.fds.fdDwStorageTemp}/n\u{0000}`, //含NUL者照路徑字串判定, 不因無法判定而放行
+                path.resolve(env.fds.fdDwStorageTemp, 'abs'),
+            ]
+            for (let fd of fdsIn) {
                 await downloadFiles({ ...env.st, fdDownloadTemp: fd }, env.fds.fdDwStorageTemp, { retryInterval })
                     .then(() => {
                         msgs.push('resolved')
@@ -566,7 +575,7 @@ describe('downloadFail', function() {
                         msgs.push(w.getErrorMessage(err))
                     })
             }
-            assert.strict.deepEqual(msgs, _.times(3, () => 'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'))
+            assert.strict.deepEqual(msgs, _.times(fdsIn.length, () => 'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'))
             assert.strict.deepEqual(w.fsTreeFolder(env.fds.fdDwStorageTemp, { levelLimit: 5 }).length, 0) //未下載
 
             //位於其外(兄弟資料夾名稱僅前綴相同者亦屬其外)

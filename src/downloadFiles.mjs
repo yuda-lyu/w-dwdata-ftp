@@ -18,6 +18,7 @@ import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
 import fsCleanFolder from 'wsemi/src/fsCleanFolder.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
@@ -35,11 +36,11 @@ import genCallSrLog from './genCallSrLog.mjs'
  * 重試用盡仍失敗之檔不視為整輪失敗，僅不納入files且不留殘檔(fdDwStorageTemp內只會有完整下載之檔案)，其餘檔案照常下載，失敗之檔列於failed與srLog.error
  *
  * 伺服器回報之檔名會成為本機檔名，下載任何檔前逐一檢查，不合者不下載、不寫入任何檔，列入failed(name、rpath為空字串，不回顯該名稱，attempts為0，msg為固定訊息)與srLog.error，其餘檔案照常下載：
- * 名稱須為單一名稱(非空字串、非'.'與'..'、不含'/'、反斜線與NUL，反斜線於各平台皆拒)，且組出之本機路徑須嚴格位於fdDwStorageTemp內(以path.relative判定)；
- * Windows另拒含冒號、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9、CONIN$、CONOUT$等，加副檔名者亦同)之名稱(以上訊息為'invalid name from the server: must be a file name that can be saved inside fdDwStorageTemp')，
+ * 名稱須為單一名稱(非空字串、非'.'與'..'、不含'/'、反斜線與NUL，反斜線於各平台皆拒；以wsemi之isFileName判定)，且組出之本機路徑須嚴格位於fdDwStorageTemp內(以wsemi之isPathInside判定)；
+ * Windows另拒含冒號、< > " | ? *或控制字元(0x01～0x1F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9、CONIN$、CONOUT$等，加副檔名者亦同)之名稱(以上訊息為'invalid name from the server: must be a file name that can be saved inside fdDwStorageTemp')，
  * 以及僅大小寫不同而落在同一本機檔之各檔(訊息為'invalid names from the server: must not differ only in letter case')；FTP之列表解析會先修剪名稱首尾之空白，故FTP下載取修剪後之名稱
  *
- * 下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除
+ * 下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除、起手清空fdDwStorageTemp失敗(訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)
  *
  * 因失敗之檔不在files內，使用端若以鏡像方式同步(files內沒有即視為已刪除)，須自行處理failed內之檔案(例如沿用前次檔案)，否則失敗之檔會被視為已刪除
  *
@@ -152,18 +153,14 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) 
         return maskDiagText(getErrorMessage(err), secrets.reject)
     }
 
-    //isInside, fd是否為fdBase或其內
-    let isInside = (fd, fdBase) => {
-        let rel = path.relative(path.resolve(fdBase), path.resolve(fd))
-        return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
-    }
-
     //check, st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果; 必須參數之非預期輸入報錯, 訊息不回顯值
     let fdDownloadTemp = get(st, 'fdDownloadTemp')
     if (!isestr(fdDownloadTemp)) {
         fdDownloadTemp = './_wftpDownloadTemp'
     }
-    if (isInside(fdDownloadTemp, fdDwStorageTemp)) {
+    let fdTempOut = path.resolve(fdDwStorageTemp)
+    let fdTempDl = path.resolve(fdDownloadTemp)
+    if (path.relative(fdTempOut, fdTempDl) === '' || chkServerName.isStrictInside(fdTempOut, fdTempDl)) { //同一資料夾, 或嚴格位於其內
         throw new Error(`invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp`)
     }
 
@@ -174,10 +171,7 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) 
     let core = async() => {
 
         //fsCleanFolder, 清空失敗(前輪檔案仍在)須視為整輪失敗, 否則前輪檔案會被當成本輪下載成果交出
-        let rClean = fsCleanFolder(fdDwStorageTemp)
-        if (rClean.error) {
-            throw new Error(`can not clean the folder fdDwStorageTemp`)
-        }
+        chkFsResult(fsCleanFolder(fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
 
         //newFtp
         let newFtp = () => {
