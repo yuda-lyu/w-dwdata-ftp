@@ -1,4 +1,5 @@
-//本模組為伺服器回報之檔名(列舉結果)用於本機路徑前之檢查(單一擁有者, 規則R-SN-01～R-SN-03、R-SN-05), 判準依w-ftp(1.0.82)之syncToLocal(w-ftp未對外提供該檢查, 故本套件自行實作), 唯反斜線於各平台皆拒:
+//本模組為外來名稱(伺服器回報之檔名, 以及作為本機路徑一段之主鍵值)用於本機路徑前之檢查(單一擁有者, 規則R-SN-01～R-SN-03、R-SN-05、R-PK-01);
+//伺服器檔名之判準依w-ftp(1.0.82)之syncToLocal(w-ftp未對外提供該檢查, 故本套件自行實作), 唯反斜線於各平台皆拒:
 //  名稱須為單一名稱(非空字串、非'.'與'..'、不含'/'、反斜線與NUL); Windows另拒冒號、尾端之點與空白、保留裝置名(含加副檔名者)、僅大小寫不同之兩檔;
 //  組出之本機路徑另以path.relative核對須嚴格位於目標資料夾內(不比字串前綴); 拒絕訊息為固定詞彙, 不回顯名稱
 //反斜線於非Windows亦拒: 下載後處理名稱之各層不保證把它當一般字元, 勿為與w-ftp一致而放寬
@@ -109,6 +110,44 @@ let namesKeep = (namesLocal, namesRejected, platform = process.platform) => {
 }
 
 
+//isItemName, 主鍵值能否作為本機資料夾內之單一項目名稱(以主鍵值組結果夾與索引檔路徑前檢查, 規則R-PK-01): 同isEntry; Windows另拒冒號(磁碟代號、NTFS資料流)
+//不沿用isSavable之其餘條件(尾端之點或空白、保留裝置名): 該類名稱可照原名操作
+let isItemName = (name, platform = process.platform) => {
+    return isEntry(name) && (platform !== 'win32' || name.indexOf(':') < 0)
+}
+
+
+//isLocalName, 儲存與暫存資料夾內之檔能否照該名稱操作(沿用、搬移、還原, 規則R-PK-01): Windows同isItemName; 其他平台之反斜線為合法檔名字元(既有舊檔可能含之), 僅不得為空、'.'、'..'或含'/'、NUL
+let isLocalName = (name, platform = process.platform) => {
+    if (platform === 'win32') {
+        return isItemName(name, platform)
+    }
+    return typeof name === 'string' && name !== '' && name !== '.' && name !== '..' && name.indexOf('/') < 0 && name.indexOf('\0') < 0
+}
+
+
+//getFpInside, 組資料夾fd內之路徑, 嚴格位於fd內(isInside)者回絕對路徑, 否則null
+let getFpInside = (fd, fn, pm) => {
+    let fdBase = pm.resolve(fd)
+    let fp = pm.resolve(fdBase, fn)
+    return isInside(fdBase, fp, pm) ? fp : null
+}
+
+
+//getFpItem, 以主鍵值組資料夾fd內之路徑: 字串化後須通過isItemName(檢查對象為主鍵值本身, ext為其後所接之副檔名); 回傳核對通過之絕對路徑, 否則null
+let getFpItem = (fd, id, ext = '', platform = process.platform, pm = path) => {
+    let name = String(id)
+    return isItemName(name, platform) ? getFpInside(fd, `${name}${ext}`, pm) : null
+}
+
+
+//getFpLocal, 以儲存或暫存資料夾內之檔名(含主鍵值)組路徑: 字串化後須通過isLocalName; 回傳核對通過之絕對路徑, 否則null
+let getFpLocal = (fd, id, platform = process.platform, pm = path) => {
+    let name = String(id)
+    return isLocalName(name, platform) ? getFpInside(fd, name, pm) : null
+}
+
+
 let chkServerName = {
     msgName,
     msgCase,
@@ -118,6 +157,10 @@ let chkServerName = {
     fold,
     splitNames,
     namesKeep,
+    isItemName,
+    isLocalName,
+    getFpItem,
+    getFpLocal,
 }
 
 

@@ -3,6 +3,7 @@ import get from 'lodash-es/get.js'
 import filter from 'lodash-es/filter.js'
 import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
+import uniq from 'lodash-es/uniq.js'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
@@ -25,6 +26,8 @@ import chkServerName from './chkServerName.mjs'
  * 由FTP或SFTP下載檔案至本機暫存資料夾fdDwStorageTemp，並回傳所下載之檔案清單與下載失敗之檔案清單
  *
  * 下載前會先清空fdDwStorageTemp，僅下載st.fdIni內第1層之檔案，且強制複寫本機數據
+ *
+ * 一次列舉內完全相同之名稱(含FTP列表解析修剪首尾空白後相同者)只下載一次，failed與整輪失敗訊息之檔數亦以不重複之名稱計，重複之項數記於srLog.info(msg為'duplicate names in the listing are downloaded once')
  *
  * 逐檔下載，各檔由w-ftp(1.0.75以上)先寫入下載暫存區，傳輸完成且本機大小等於遠端大小後才移至fdDwStorageTemp，故fdDwStorageTemp內不會有傳輸中途之殘檔；
  * 某檔下載失敗(含下載中途連線中斷、逾時)時，先quit斷開連線，再重新連線(以ls驗證連線可用)後重試該檔，最多重試opt.retry次，每次重試前等待opt.retryInterval；
@@ -278,8 +281,12 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}) => {
             })
             // console.log('items', size(items))
 
+            //namesListed, 一次列舉內完全相同之名稱(含FTP列表解析修剪首尾空白後相同者)指向同一遠端路徑與本機路徑, 只取一次,
+            //否則同一本機路徑下載兩次, 後次失敗時清除殘檔會刪掉前次已成功之檔
+            let namesListed = uniq(map(items, 'name'))
+
             //names, 伺服器回報之名稱用於本機路徑前檢查(單一擁有者chkServerName), 不合者不下載、不寫入任何檔, 列入failed且不回顯名稱
-            let { items: targets, invalid, clash } = chkServerName.splitNames(fdDwStorageTemp, map(items, 'name'))
+            let { items: targets, invalid, clash } = chkServerName.splitNames(fdDwStorageTemp, namesListed)
             namesRejected = [...invalid, ...clash]
             if (trace) {
                 trace('ls', { num: size(targets) })
@@ -290,6 +297,11 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}) => {
 
             //syncToLocal, 沿用逐檔進度之事件名稱與訊息(使用端以此濾除進度紀錄)
             srLogInfo({ event: 'ftp.syncToLocal', msg: 'start...' })
+
+            //重複列舉之名稱, 紀錄數量
+            if (size(items) > size(namesListed)) {
+                srLogInfo({ event: 'ftp.syncToLocal', length: size(items) - size(namesListed), msg: 'duplicate names in the listing are downloaded once' })
+            }
 
             //rejected, 紀錄數量與固定訊息
             let rejected = [[invalid, chkServerName.msgName], [clash, chkServerName.msgCase]]
@@ -411,8 +423,8 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}) => {
             }
 
             //check, 有檔案須下載而全部失敗(含名稱皆被拒), 視為整輪失敗, 不交出空清單當成功
-            if (size(items) > 0 && n === 0) {
-                let err = new Error(`all ${size(items)} files failed to download: ${failed[0].msg}`)
+            if (size(namesListed) > 0 && n === 0) {
+                let err = new Error(`all ${size(namesListed)} files failed to download: ${failed[0].msg}`)
                 err.failed = failed
                 throw err
             }

@@ -19,12 +19,34 @@
 | opt 轉交與自身檢測 | R-WD-05 | 已做 | 同上 |
 | 使用端 `funBeforeEnd` 收到本輪結果 `{ success, failed, msgCancel }` | R-WD-06 | 已做(搬移後呼叫;取消之輪亦呼叫) | 同上 |
 | wsemi 列舉函數第 2 參數(`{ levelLimit: 1 }`,僅第 1 層) | R-WS-01~03 | 已做:`src` 4 處與測試 8 處(2026-11-26、2026-11-28);4 處 `src` 站點各有層數語意測試 | 同上(4 案)、`unit-serverNameDownload`(1 案) |
-| 伺服器回報之名稱用於本機路徑前檢查(不合者不下載、列入 `failed` 且不回顯;全量模式沿用同名前次檔案) | R-SN-01~05 | 已做(2026-11-29,排程第 718 項,尚未發布);判準依 w-ftp 1.0.82 之 `syncToLocal`,反斜線於各平台皆拒;非 Windows 之整合期望值未實機跑 | `test/unit-serverName.test.mjs`、`test/unit-serverNameDownload.test.mjs`(假伺服器 `virtual` 項目) |
+| 伺服器回報之名稱用於本機路徑前檢查(不合者不下載、列入 `failed` 且不回顯;全量模式沿用同名前次檔案) | R-SN-01~05 | 已做(2026-11-29,排程第 718 項,已發布 1.1.50);判準依 w-ftp 1.0.82 之 `syncToLocal`,反斜線於各平台皆拒;非 Windows 之整合期望值未實機跑 | `test/unit-serverName.test.mjs`、`test/unit-serverNameDownload.test.mjs`(假伺服器 `virtual` 項目) |
+| 一次列舉之重複名稱只下載一次 | R-DL-13 | 已做(2026-11-29,排程第 720 項,尚未發布) | `test/unit-nameIdentity.test.mjs` |
+| 名稱 `__proto__` 納入比對與搬移判定 | R-WD-03 | 已做(同上,尚未發布) | 同上 |
+| 跨輪僅改大小寫之本機同檔認定(增量沿用本機名、全量失敗情境) | R-WD-07、R-WD-08 | 已做(同上,尚未發布);R-WD-08 之刪除未處理成功情形有限制(見規則) | 同上(Windows 專屬案於他平台 skip) |
+| 預設函數與搬移階段檢查 `wsemi` 檔案函數之 `{ error }` | R-FSE-01~03 | 已做(2026-11-29,排程第 724 項,尚未發布);建構期建夾不檢查(R-FSE-03) | `test/unit-fsError.test.mjs` |
+| 預設 `funAdd`／`funModify` 先寫新結果、後移除舊項目 | R-FSE-04 | 已做(2026-11-29,尚未發布) | `test/unit-resultWrite.test.mjs` |
+| 預設 `funRemove` 只刪實體資料夾;結果位置存在而非實體資料夾者該項失敗,不存在視為已刪除 | R-FSE-05 | 已做(2026-11-29,尚未發布);`fdResult` 本身不可用時刪除項視為已刪除(限制) | `test/unit-fsError.test.mjs`(8 案) |
+| 主鍵值用於本機路徑前檢查 | R-PK-01 | 已做(2026-11-29,尚未發布) | `test/unit-itemKey.test.mjs` |
 
 ## 依賴與版本
 
-- `w-ftp ^1.0.82`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.83`(列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕);`w-dwdata-builder ^1.1.46`(帶 `w-data-scheduler` 1.0.77:單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
-- 套件 `version` 本輪未動(現為 1.1.49;破壞性變更由發布流程決定版號)。
+- `w-ftp ^1.0.83`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.84`(列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕);`w-dwdata-builder ^1.1.47`(帶 `w-data-scheduler` 1.0.78;單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
+- 套件 `version` 本輪未動(現為 1.1.51;破壞性變更由發布流程決定版號)。
+
+## 最近一次驗證(2026-11-29,預設 `funRemove` 非實體資料夾、假 FTP 伺服器)
+
+- Windows `npm test` 184 通過、4 略過(非 Windows 專屬 2、無檔案符號連結權限 1、具名管道 1)、0 失敗。
+- Linux 容器(Node 24)受影響 9 檔 162 通過、13 略過、0 失敗;`unit-downloadFail` 之 FTP 遮罩 2 案改前 3 次皆失敗、改後 3 次皆通過;`funRemove` 案對改前 `src` 為 7 紅 1 綠,改後 8 綠。
+- 單點變異於定稿 `src` 重跑:Windows 28 項全殺、23 項中 18 殺 5 等價、`funRemove` 7 項 6 殺 1 等價(Windows 無檔案、資料夾、連結以外之項目);Linux 上該 7 項全殺,5 項等價者中 1 項被非 Windows 案殺掉、4 項仍存活;eslint 0;`.jsdoc` 無 ERROR。
+
+## 最近一次驗證(2026-11-29,主鍵值檢查與先寫後替換)
+
+- Windows `npm test` 178 通過、2 略過(非 Windows 專屬案);新增與改寫之 4 檔連跑 20 次皆 52／0;對 `src/` 植入單點變異 51 項(前輪 28 項重跑全殺;本輪 23 項中 18 殺、5 項等價:本機列舉取得之名稱或落點層之不可達分支,以隨機名稱抽樣佐證);eslint 0;`.jsdoc` 無 ERROR。
+- Linux 容器(Node 24)全套 165 通過、13 略過、2 失敗(`unit-downloadFail` 之 FTP 遮罩 2 案,已發布版本同樣失敗;成因為假 FTP 伺服器,已修正,見上一節)。
+
+## 最近一次驗證(2026-11-29,第 724、720 項)
+
+- `npm test` 154 案全綠(基準 126,新增 28);新增兩檔連跑 20 次皆 28／0;新增測試檔與改寫後之 `unit-serverName` 於修前 `src` 之鏡像根為 23 紅、14 綠(綠者為回歸守門與 `serverName` 既有案;3 紅為新增之改名、解析、刪除失敗路徑於舊碼不存在);對 `src/` 植入 28 項單點變異全被殺;eslint 0 錯誤;`.jsdoc` 無 ERROR(輸出導至暫存夾,`docs/` 未動);非 Windows 未實機跑。
 
 ## 最近一次驗證(2026-11-26)
 
@@ -42,6 +64,12 @@
 ## 已知缺口與待辦
 
 - 名稱檢查不涵蓋 macOS 之大小寫與 Unicode 正規化衝突、NTFS 8.3 短名(同 w-ftp);w-ftp 若對外提供名稱檢查,改用之並刪 `src/chkServerName.mjs` 之判準部分。
+- 全量模式僅改大小寫且刪除舊名未處理成功者,若於下一次成功輪前伺服器移除該檔或改回原名,新名之 `funRemove` 不會被呼叫(R-WD-08 限制)。
+- `fdResult/<id>` 為連結資料夾、或 `<id>/<id>` 位置為資料夾者,預設 `funAdd`／`funModify` 該項每輪失敗(R-FSE-04;README〈Breaking changes〉)。
+- 預設 `funAdd`／`funModify` 移除舊項目失敗而下輪前來源改回舊版者,結果夾停在新版(R-FSE-04 限制)。
+- `fdResult/<id>` 存在而非實體資料夾(檔案、連結等)或無法確認者,預設 `funRemove` 該項每輪失敗,須自行排除(R-FSE-05;README〈Breaking changes〉)。
+- `fdResult` 本身不可用(例如為檔案、目標不存在之連結)而該輪只有刪除時,各刪除項視為已刪除(R-FSE-05 限制;修前行為相同)。
+- 寫 `fdDwAttime` 之 hash 檔(`fs.writeFileSync`)失敗時之錯誤訊息帶路徑(既有行為,R-FSE-02)。
 - 以鏡像方式使用 `downloadFiles` 之使用端無法得知被拒者為哪些檔(`name` 為空字串),含此類條目之輪不應據清單刪除既有檔(README〈Breaking changes〉)。
 - 非 Windows:升級前 `fdDwStorage`、`fdDwCurrent` 內若有含 `\` 之檔名須先移除(README〈Breaking changes〉);本套件不自動處理。
 

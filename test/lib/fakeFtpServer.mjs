@@ -98,6 +98,14 @@ let fakeFtpServer = async (opt = {}) => {
         })
     }
 
+    //failRetr425, 對RETR回覆425: 須待客戶端之數據連線已被接受才關閉數據伺服器, 否則(Linux)尚在佇列之連線被重置,
+    //客戶端先收到數據連線之ECONNRESET而收不到425之回覆文字
+    let failRetr425 = async (socket, state, text) => {
+        await waitDs(state)
+        closeDsrv(state)
+        socket.write(`425 can not open data connection${text}\r\n`)
+    }
+
     //closeDsrv, 傳輸完成後關閉數據伺服器
     let closeDsrv = (state) => {
         if (state.dsrv !== null) {
@@ -193,8 +201,7 @@ let fakeFtpServer = async (opt = {}) => {
         else if (cmd === 'RETR' && findVirtual(state.cwd, arg)) {
             let v = findVirtual(state.cwd, arg)
             if (v.fail === true) {
-                closeDsrv(state)
-                socket.write('425 can not open data connection\r\n')
+                await failRetr425(socket, state, '')
                 return
             }
             socket.write('150 opening data connection\r\n')
@@ -253,8 +260,7 @@ let fakeFtpServer = async (opt = {}) => {
             }
             if (fault.failRetr !== null && path.basename(rp) === fault.failRetr && fault.failRetrTimes > 0) {
                 fault.failRetrTimes -= 1
-                closeDsrv(state)
-                socket.write(`425 can not open data connection${fault.failRetrText}\r\n`) //模擬連上後下載失敗
+                await failRetr425(socket, state, fault.failRetrText) //模擬連上後下載失敗
                 return
             }
             socket.write('150 opening data connection\r\n')

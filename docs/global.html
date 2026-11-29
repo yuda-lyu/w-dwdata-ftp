@@ -141,8 +141,17 @@
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>基於檔案之下載FTP數據與任務建構器</p>
-<p>執行階段最新hash數據放置於fdDwAttime，前次hash數據會於結束前自動備份至fdDwCurrent</p>
+<p>執行階段最新hash數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder</p>
 <p>執行階段最新數據放置於fdDwStorageTemp，前次數據放置於fdDwStorage，下載完成之輪於結束前會將fdDwStorageTemp內未變更與已處理成功之檔案搬入fdDwStorage(全量模式為鏡像同步，增量模式為複製)，再清空fdDwStorageTemp；本輪取消(結果之msgCancel有值，例如取得既有數據或比對階段錯誤、'no difference')時不搬移，fdDwStorage維持前次內容，僅清空fdDwStorageTemp</p>
+<p>預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、改名、刪除資料夾或檔案)失敗時拋出錯誤(訊息不帶路徑：wsemi檔案函數之固定詞彙如'Error: operation failed (code EPERM)'，其餘為本套件之固定訊息)：
+funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。
+建構時各資料夾之建立失敗不於當下回報，於該輪由上述檢查或讀取失敗現形(fdTaskCpActualSrc、fdTaskCpSrc屬w-data-scheduler)</p>
+<p>預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為<code>fdResult/&lt;id&gt;</code>內之暫存檔，再改名取代<code>&lt;id&gt;</code>(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
+寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；<code>fdResult/&lt;id&gt;</code>為連結資料夾，或<code>&lt;id&gt;/&lt;id&gt;</code>位置為資料夾者，該項失敗</p>
+<p>主鍵值(檔名)用於組本機路徑前檢查：須非空字串、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不含冒號，且組出之路徑嚴格位於該資料夾內；
+不合者預設funAdd、funModify、funRemove拋固定訊息使該項列失敗，其他項照常；儲存與暫存資料夾之既有檔照原名操作(非Windows含反斜線之舊檔名亦可)，但不跳出該資料夾</p>
+<p>檔名僅大小寫不同於前輪者(不分大小寫之檔案系統如Windows，是否同一本機檔由檔案系統認定)：增量模式沿用本機既有檔名為id(下載檔一併改名，srLog.info記keep-local-name)，故只於內容變更時處理；
+全量模式視為舊名刪除與新名新增，下載失敗者以原名沿用前次檔案(視為未變更)，funAdd失敗者不以舊名檔當新名之前次檔案，funRemove失敗者fdDwStorage保留原名舊檔且本輪不存新名檔(下輪兩者一併再處理；於再處理前伺服器移除該檔或改回原名時，不會再以新名呼叫funRemove)</p>
 <p>下載階段：逐檔下載，某檔失敗時重新連線後重試(opt.retry)，重試用盡之檔不視為整輪失敗，僅不納入本輪新下載檔案(全量模式沿用fdDwStorage內前次檔案，視為未變更，不會被當成已刪除)；連線、ls失敗或全部檔案皆失敗則取消該輪，詳見downloadFiles</p>
 <p>伺服器回報之名稱不能原樣存為本機檔名者(判準見downloadFiles)不下載、不寫入任何檔；全量模式下fdDwStorage第1層若有指向同一本機檔之前次檔案(Windows檔名不分大小寫，其他平台須完全相同)，同樣沿用之(視為未變更)</p>
 <p>主階段(funAdd、funModify、funRemove)逐項處理，某項拋錯或reject不中止本輪，其餘項照常處理(w-data-scheduler 1.0.77起)。是否處理成功以排程器交來之本輪結果success為準(與w-dwdata-builder更新fdDwCurrent一致)：未列於success之新增/變更檔不會搬入fdDwStorage，未列於success之刪除檔不會自fdDwStorage移除，含處理失敗者，以及函數成功而其後排程器之任務狀態更新失敗者(列於failed，msg為'failed to update task state')；下輪比對仍有差異而再處理，故為至少一次語意，funAdd、funModify、funRemove須可重複執行</p></li></ul></dd>
@@ -151,7 +160,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WDwdataFtp.mjs.html">WDwdataFtp.mjs</a>, <a href="WDwdataFtp.mjs.html#line171">line 171</a>
+        <a href="WDwdataFtp.mjs.html">WDwdataFtp.mjs</a>, <a href="WDwdataFtp.mjs.html#line185">line 185</a>
     </li></ul></dd>
     
 
@@ -238,7 +247,7 @@
             <td class="type">
             
                 
-<span class="param-type">String</span>
+<span class="param-type">Object</span>
 
 
 
@@ -1032,7 +1041,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入取得最新下載檔案hash之函數，回傳資料陣列，預設null</p></td>
+            <td class="description last"><p>輸入取得最新下載檔案hash之函數，回傳資料陣列，未給予時以downloadFiles下載至fdDwStorageTemp並寫出各檔hash至fdDwAttime，預設null</p></td>
         </tr>
 
     
@@ -1072,7 +1081,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入取得已下載檔案hash之函數，回傳資料陣列，預設null</p></td>
+            <td class="description last"><p>輸入取得已下載檔案hash之函數，回傳資料陣列，未給予時取fdDwStorage第1層之檔案hash，預設null</p></td>
         </tr>
 
     
@@ -1112,7 +1121,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當有新資料時，需要連動處理之函數，預設null</p></td>
+            <td class="description last"><p>輸入當有新資料時，需要連動處理之函數，須可重複執行，未給予時自fdDwStorageTemp複製<code>&lt;id&gt;</code>至<code>fdResult/&lt;id&gt;</code>(先寫新檔後移除該資料夾內其他項目，見上方說明)，預設null</p></td>
         </tr>
 
     
@@ -1152,7 +1161,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當有資料需更新時，需要連動處理之函數，預設null</p></td>
+            <td class="description last"><p>輸入當有資料需更新時，需要連動處理之函數，須可重複執行，未給予時同funAdd之預設處理，預設null</p></td>
         </tr>
 
     
@@ -1192,7 +1201,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入當有資料需刪除時，需要連動處理之函數，預設null</p></td>
+            <td class="description last"><p>輸入當有資料需刪除時，需要連動處理之函數，須可重複執行，未給予時刪除<code>fdResult/&lt;id&gt;</code>資料夾(不存在視為已刪除；存在而非實體資料夾者，如檔案、符號連結、目錄連結(含目標已不存在者)，或無法確認者，該項失敗，不刪除亦不跟隨連結)，預設null</p></td>
         </tr>
 
     
@@ -1272,7 +1281,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入偵測程序要結束前，需要處理之函數，不論前面各階段有無錯誤皆呼叫(w-dwdata-builder更新fdDwCurrent失敗時除外)，呼叫時fdDwStorage之搬移已執行完畢(本輪取消時不搬移；搬移失敗僅記錄於srLog.error之move-files-to-storage)，接收本輪結果物件{ success: { add, modify, remove }, failed, msgCancel }(由w-data-scheduler產生，經w-dwdata-builder轉交)：success各陣列為處理成功之id(檔名)，failed各項為{ id, mode, event, msg }，msgCancel為本輪取消訊息(例如下載或比對階段錯誤、'no difference')，否則為空字串；可為async函數，預設null</p></td>
+            <td class="description last"><p>輸入偵測程序要結束前，需要處理之函數，不論前面各階段有無錯誤皆呼叫(w-dwdata-builder更新fdDwCurrent失敗時除外)，呼叫時fdDwStorage之搬移已執行完畢(本輪取消時不搬移；搬移或清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage)，接收本輪結果物件{ success: { add, modify, remove }, failed, msgCancel }(由w-data-scheduler產生，經w-dwdata-builder轉交)：success各陣列為處理成功之id(檔名)，failed各項為{ id, mode, event, msg }，msgCancel為本輪取消訊息(例如下載或比對階段錯誤、'no difference')，否則為空字串；可為async函數，預設null</p></td>
         </tr>
 
     
@@ -1744,6 +1753,7 @@
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>由FTP或SFTP下載檔案至本機暫存資料夾fdDwStorageTemp，並回傳所下載之檔案清單與下載失敗之檔案清單</p>
 <p>下載前會先清空fdDwStorageTemp，僅下載st.fdIni內第1層之檔案，且強制複寫本機數據</p>
+<p>一次列舉內完全相同之名稱(含FTP列表解析修剪首尾空白後相同者)只下載一次，failed與整輪失敗訊息之檔數亦以不重複之名稱計，重複之項數記於srLog.info(msg為'duplicate names in the listing are downloaded once')</p>
 <p>逐檔下載，各檔由w-ftp(1.0.75以上)先寫入下載暫存區，傳輸完成且本機大小等於遠端大小後才移至fdDwStorageTemp，故fdDwStorageTemp內不會有傳輸中途之殘檔；
 某檔下載失敗(含下載中途連線中斷、逾時)時，先quit斷開連線，再重新連線(以ls驗證連線可用)後重試該檔，最多重試opt.retry次，每次重試前等待opt.retryInterval；
 重試用盡仍失敗之檔不視為整輪失敗，僅不納入files且不留殘檔(fdDwStorageTemp內只會有完整下載之檔案)，其餘檔案照常下載，失敗之檔列於failed與srLog.error</p>
@@ -1760,7 +1770,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadFiles.mjs.html">downloadFiles.mjs</a>, <a href="downloadFiles.mjs.html#line101">line 101</a>
+        <a href="downloadFiles.mjs.html">downloadFiles.mjs</a>, <a href="downloadFiles.mjs.html#line104">line 104</a>
     </li></ul></dd>
     
 
@@ -2672,7 +2682,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Nov 29 2026 04:28:12 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Nov 29 2026 11:50:16 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

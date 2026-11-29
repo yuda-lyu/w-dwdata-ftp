@@ -1,0 +1,261 @@
+import fs from 'fs'
+import path from 'path'
+import assert from 'assert'
+import w from 'wsemi'
+import chkServerName from '../src/chkServerName.mjs'
+import { setup, run, resOf, sortRes, readFiles } from './lib/wdEnv.mjs'
+
+
+//規格(sgud/rule/rulebook.md之R-PK-01):
+//1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號), 且組出之路徑嚴格位於該資料夾內
+//2. 不合者: 預設funRemove、funAdd、funModify拋固定訊息(不回顯主鍵值)使該項列failed, 其他項照常處理; 比對索引不寫其檔; 資料夾外與結果夾內其他項目不變
+//3. 儲存與暫存資料夾之既有檔(沿用、搬移、還原)照原名操作, 惟不得跳出該資料夾; 非Windows含反斜線之舊檔名亦可
+//沙盒: 各資料夾皆在<沙盒>/l1/之下至少3層, 主鍵值上溯1層仍在沙盒內
+describe('itemKey', function() {
+
+    let isWin = process.platform === 'win32'
+    let fdRoot = './test/_tmp/itemKey'
+
+    let msgKey = 'invalid primary key: must be a single file name inside the folder'
+
+    let envs = []
+    afterEach(async() => {
+        for (let env of envs.splice(0)) {
+            await env.clean()
+        }
+    })
+    after(() => {
+        w.fsDeleteFolder(fdRoot)
+    })
+
+    //idsBad, 各平台皆拒者; idsBadWin, Windows另拒者
+    let idsBad = ['..', '.', '../x', '../x.txt', 'a/b', 'a\\b', 'n\u0000ul']
+    let idsBadWin = ['ab:cd', 'x:y']
+    let idsAllBad = () => (isWin ? [...idsBad, ...idsBadWin] : idsBad)
+
+    //sentinels, 沙盒內不屬任何項目之檔(相對於l1), 任何一輪皆不得改變
+    let sentinels = ['s1.txt', 'a/s2.txt', 'a/b/s3.txt', 'a/b/x', 'a/b/x.txt', 'a/b/sib/k.txt', 'a/b/result/root.txt', 'a/b/result/other/o.txt', 'a/b/result/a/b/n.txt', 'c/d/x.txt', 'e/f/x.txt']
+
+    let start = async(tag, o = {}) => {
+        let fdSbx = `${fdRoot}/${tag}`
+        let l1 = `${fdSbx}/l1`
+        let env = await setup(fdSbx, {
+            files: o.files || [],
+            fds: {
+                fdResult: `${l1}/a/b/result`,
+                fdDwStorage: `${l1}/c/d/dwStorage`,
+                fdDwStorageTemp: `${l1}/e/f/dwStorageTemp`,
+                fdDwAttime: `${l1}/g/h/dwAttime`,
+            },
+        })
+        envs.push(env)
+        for (let rel of sentinels) {
+            fs.mkdirSync(path.dirname(`${l1}/${rel}`), { recursive: true })
+            fs.writeFileSync(`${l1}/${rel}`, `sentinel|${rel}`, 'utf8')
+        }
+        env.l1 = l1
+        return env
+    }
+
+    //checkSentinels
+    let checkSentinels = (env) => {
+        let kp = sentinels.map((rel) => [rel, fs.existsSync(`${env.l1}/${rel}`) ? fs.readFileSync(`${env.l1}/${rel}`, 'utf8') : 'MISSING'])
+        assert.deepStrictEqual(kp, sentinels.map((rel) => [rel, `sentinel|${rel}`]))
+    }
+
+    //filesUnder, 沙盒l1內之檔(相對路徑), 不含本套件每輪重寫之儲存、暫存與hash資料夾
+    let filesUnder = (env) => {
+        return readFiles(env.l1).map(([rel]) => rel).filter((rel) => !/^(c\/d\/dwStorage|e\/f\/dwStorageTemp|g\/h\/dwAttime)\//.test(rel))
+    }
+
+    //failedBad, 本輪結果failed內依主鍵值排序之清單
+    let failedBad = (mode, ids) => {
+        let event = { add: 'proc-add-callfun-add', modify: 'proc-diff-callfun-modify', remove: 'proc-remove-callfun-remove' }[mode]
+        let msg = { add: 'funAdd failed', modify: 'funModify failed', remove: 'funRemove failed' }[mode]
+        return [...ids].sort().map((id) => ({ id, mode, event, msg }))
+    }
+
+    //sortFailed, failed依主鍵值排序, 比對不依處理順序
+    let sortFailed = (failed) => {
+        return [...failed].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    }
+
+    it('預設funRemove: 主鍵值不能作為單一檔名者該項failed(固定訊息、不回顯), 不刪任何檔, 其他項照常刪除', async () => {
+        let env = await start('remove', { files: [['keep.txt', 'keep-v1']] })
+        fs.mkdirSync(`${env.fds.fdResult}/ok`)
+        fs.writeFileSync(`${env.fds.fdResult}/ok/ok`, 'ok-old', 'utf8')
+        let bad = idsAllBad()
+        let before = filesUnder(env)
+
+        let r = await run(env, {
+            funGetCurrent: async() => [...bad, 'ok'].map((id) => ({ id, hash: 'h' })),
+        })
+
+        assert.deepStrictEqual(r.res.success, { add: ['keep.txt'], modify: [], remove: ['ok'] })
+        assert.deepStrictEqual(sortFailed(r.res.failed), failedBad('remove', bad))
+        assert.deepStrictEqual(r.evs.map((v) => v.msg), bad.map(() => msgKey))
+        checkSentinels(env)
+        assert.deepStrictEqual(filesUnder(env).sort(), [...before.filter((v) => v !== 'a/b/result/ok/ok'), 'a/b/result/keep.txt/keep.txt'].sort())
+        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['keep.txt', 'keep-v1']])
+    })
+
+    for (let mode of ['add', 'modify']) {
+
+        it(`預設fun${mode === 'add' ? 'Add' : 'Modify'}: 主鍵值不能作為單一檔名者該項failed(固定訊息), 不寫不刪任何檔, 其他項(含..起首之單一名稱)照常`, async () => {
+            let env = await start(`write_${mode}`)
+            let bad = idsAllBad()
+            let good = ['ok.txt', '..name']
+            let before = filesUnder(env)
+
+            let r = await run(env, {
+                funDownload: async() => {
+                    for (let id of good) {
+                        fs.writeFileSync(`${env.fds.fdDwStorageTemp}/${id}`, `new|${id}`, 'utf8')
+                        fs.writeFileSync(`${env.fds.fdDwAttime}/${id}.json`, JSON.stringify({ id, hash: 'new' }), 'utf8')
+                    }
+                    return [...bad, ...good].map((id) => ({ id, hash: 'new' }))
+                },
+                funGetCurrent: async() => (mode === 'add' ? [] : [...bad, ...good].map((id) => ({ id, hash: 'old' }))),
+            })
+
+            assert.deepStrictEqual([...r.res.success[mode]].sort(), [...good].sort())
+            assert.deepStrictEqual(sortFailed(r.res.failed), failedBad(mode, bad))
+            assert.deepStrictEqual(r.evs.map((v) => v.msg), bad.map(() => msgKey))
+            checkSentinels(env)
+            assert.deepStrictEqual(filesUnder(env).sort(), [...before, 'a/b/result/..name/..name', 'a/b/result/ok.txt/ok.txt'].sort())
+            assert.deepStrictEqual(fs.readFileSync(`${env.fds.fdResult}/ok.txt/ok.txt`, 'utf8'), 'new|ok.txt')
+            assert.deepStrictEqual(fs.readFileSync(`${env.fds.fdResult}/..name/..name`, 'utf8'), 'new|..name')
+        })
+
+    }
+
+    it('搬移階段: 自給funGetCurrent之主鍵值不能作為單一檔名且刪除未成功時, 不以其組路徑還原(資料夾外之檔不刪不寫)', async () => {
+        let env = await start('restore', { files: [['keep.txt', 'keep-v1']] })
+
+        let r = await run(env, {
+            funGetCurrent: async() => [{ id: '../x.txt', hash: 'h' }],
+            funRemove: async() => {
+                throw new Error('fail')
+            },
+        })
+
+        assert.deepStrictEqual(r.res.failed, failedBad('remove', ['../x.txt']))
+        assert.deepStrictEqual(r.errors.filter((v) => v.event === 'move-files-to-storage'), [])
+        checkSentinels(env)
+        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['keep.txt', 'keep-v1']])
+    })
+
+    it('比對索引: 不能作為單一檔名之主鍵值(含反斜線之本機舊檔)不寫fdDwAttime, 其他檔照常(非Windows)', async function() {
+        if (isWin) {
+            this.skip() //Windows之檔名不能含此類字元
+        }
+        let env = await start('hashWrite', { files: [['a.txt', 'a-v1']] })
+        fs.writeFileSync(`${env.fds.fdDwStorage}/old\\name`, 'legacy', 'utf8')
+
+        let r = await run(env, { useExpandOnOldFiles: true })
+
+        assert.deepStrictEqual(sortRes(r.res), resOf({ add: ['a.txt'] }))
+        assert.deepStrictEqual(fs.readdirSync(env.fds.fdDwAttime), ['a.txt.json'])
+        checkSentinels(env)
+    })
+
+    it('搬移階段: 含反斜線之本機舊檔刪除未成功時仍保留於fdDwStorage(非Windows)', async function() {
+        if (isWin) {
+            this.skip()
+        }
+        let env = await start('legacyKeep', { files: [['a.txt', 'a-v1']] })
+        fs.writeFileSync(`${env.fds.fdDwStorage}/old\\name`, 'legacy', 'utf8')
+
+        let r = await run(env)
+
+        assert.deepStrictEqual(r.res.failed, failedBad('remove', ['old\\name']))
+        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1'], ['old\\name', 'legacy']])
+        checkSentinels(env)
+    })
+
+    it('尾端為點或空白之主鍵值(及僅由點空白組成者)照原名操作, 不影響名稱相近之他項與資料夾外之檔', async () => {
+        let env = await start('literal')
+        let ids = ['x', 'x.', 'x ', '.. ', '...']
+        let r1 = await run(env, {
+            funDownload: async() => {
+                fs.writeFileSync(`${env.fds.fdDwStorageTemp}/x`, 'x-v1', 'utf8')
+                return [{ id: 'x', hash: 'h' }]
+            },
+            funGetCurrent: async() => [],
+        })
+        assert.deepStrictEqual(r1.res.success.add, ['x'])
+
+        //其餘名稱判為刪除, 其結果夾不存在
+        let r2 = await run(env, {
+            funDownload: async() => [{ id: 'x', hash: 'h' }],
+            funGetCurrent: async() => ids.map((id) => ({ id, hash: 'h' })),
+        })
+        assert.deepStrictEqual([...r2.res.success.remove].sort(), ids.filter((id) => id !== 'x').sort())
+        assert.deepStrictEqual(r2.res.failed, [])
+        assert.deepStrictEqual(readFiles(`${env.fds.fdResult}/x`), [['x', 'x-v1']])
+        checkSentinels(env)
+    })
+
+    it('..起首之單一檔名於預設流程照常新增、變更與刪除', async () => {
+        let env = await start('dotName', { files: [['..cfg.txt', 'v1'], ['b.txt', 'b1']] })
+        let r1 = await run(env)
+        assert.deepStrictEqual(sortRes(r1.res), resOf({ add: ['..cfg.txt', 'b.txt'] }))
+        env.setFiles([['..cfg.txt', 'v2'], ['b.txt', 'b1']])
+        let r2 = await run(env)
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['..cfg.txt'] }))
+        assert.deepStrictEqual(fs.readFileSync(`${env.fds.fdResult}/..cfg.txt/..cfg.txt`, 'utf8'), 'v2')
+        env.setFiles([['b.txt', 'b1']])
+        let r3 = await run(env)
+        assert.deepStrictEqual(sortRes(r3.res), resOf({ remove: ['..cfg.txt'] }))
+        assert.ok(!fs.existsSync(`${env.fds.fdResult}/..cfg.txt`))
+        checkSentinels(env)
+    })
+
+    it('規則R-PK-01: isItemName於各平台拒空字串、.、..、含/、反斜線或NUL者, Windows另拒冒號, 收一般名稱與可照原名操作者', function() {
+        let { isItemName } = chkServerName
+        for (let platform of ['win32', 'linux']) {
+            for (let name of ['', '.', '..', 'a/b', '../x', 'a\\b', 'a\u0000', undefined, null, 5]) {
+                assert.ok(!isItemName(name, platform), `${platform}須拒`)
+            }
+            for (let name of ['a.txt', '..name', '.x', 'x..y', 'aux.c', 'x.', 'x ', 'CON', '...', '.. ']) {
+                assert.ok(isItemName(name, platform), `${platform}須收${name}`)
+            }
+        }
+        for (let name of ['ab:cd', 'C:', 'x:y:z']) {
+            assert.ok(!isItemName(name, 'win32'), `win32須拒${name}`)
+            assert.ok(isItemName(name, 'linux'), `linux須收${name}`)
+        }
+    })
+
+    it('規則R-PK-01: isLocalName於Windows同isItemName, 其他平台另收含反斜線之舊檔名', function() {
+        let { isLocalName, isItemName } = chkServerName
+        for (let name of ['', '.', '..', 'a/b', '../x', 'a\u0000', undefined, null]) {
+            assert.ok(!isLocalName(name, 'win32') && !isLocalName(name, 'linux'), `須拒`)
+        }
+        for (let name of ['a\\b', '..\\x']) {
+            assert.ok(!isLocalName(name, 'win32'), `win32須拒${name}`)
+            assert.ok(isLocalName(name, 'linux'), `linux須收${name}`)
+        }
+        for (let name of ['a', 'x:y', '...', 'aux.c']) {
+            assert.deepStrictEqual(isLocalName(name, 'win32'), isItemName(name, 'win32'))
+        }
+    })
+
+    it('規則R-PK-01: getFpItem與getFpLocal回傳核對通過之資料夾內絕對路徑(副檔名接於名稱後, 檢查對象為主鍵值本身), 主鍵值先字串化, 不合者回null', function() {
+        let { getFpItem, getFpLocal } = chkServerName
+        assert.deepStrictEqual(getFpLocal('/a/r', 'a\\b', 'linux', path.posix), '/a/r/a\\b')
+        assert.deepStrictEqual(getFpLocal('/a/r', '..', 'linux', path.posix), null)
+        assert.deepStrictEqual(getFpLocal('C:\\a\\r', '..\\x', 'win32', path.win32), null)
+        assert.deepStrictEqual(getFpLocal('C:\\a\\r', 5, 'win32', path.win32), 'C:\\a\\r\\5')
+        assert.deepStrictEqual(getFpItem('C:\\a\\r', 'id1', '', 'win32', path.win32), 'C:\\a\\r\\id1')
+        assert.deepStrictEqual(getFpItem('C:\\a\\r', 'id1', '.json', 'win32', path.win32), 'C:\\a\\r\\id1.json')
+        assert.deepStrictEqual(getFpItem('/a/r', 5, '', 'linux', path.posix), '/a/r/5')
+        assert.deepStrictEqual(getFpItem('/a/r', ['x'], '', 'linux', path.posix), '/a/r/x')
+        assert.deepStrictEqual(getFpItem('/a/r', '..', '.json', 'linux', path.posix), null) //'...json'雖可為檔名, 主鍵值'..'不可
+        assert.deepStrictEqual(getFpItem('/a/r', '', '.json', 'linux', path.posix), null)
+        assert.deepStrictEqual(getFpItem('/a/r', ['..'], '', 'linux', path.posix), null)
+        assert.deepStrictEqual(getFpItem('C:\\a\\r', 'D:x', '', 'win32', path.win32), null)
+        assert.deepStrictEqual(getFpItem('./rel', 'a'), path.resolve('./rel', 'a'))
+    })
+
+})
