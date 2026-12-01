@@ -904,6 +904,76 @@ describe('downloadFail', function() {
         }
     })
 
+    //opt須為一般物件(規則R-DL-09; wsemi 1.9.91之getOptReader, dspec輸入參數之檢測機制V4、V11): 以onTrace是否被呼叫觀察該鍵是否被讀取
+    //WDwdataFtp經同一讀取器(接線見unit-optReader), 其非一般物件之opt使各資料夾取預設(位於cwd), 故不以實跑驗證
+    it('downloadFiles: opt須為一般物件(原型為Object.prototype或null): 類別實例、函數、陣列、原型為其他物件(Object.create)之opt之各鍵皆視為未給, 鍵之讀取拋錯於debug為true時以reason為unreadable警告', async () => {
+        let env = await setup('v4_sftp', 'SFTP')
+        try {
+            let calls = { n: 0 }
+            let onTrace = () => {
+                calls.n++
+            }
+            class OptCls {
+                constructor() {
+                    this.onTrace = onTrace
+                }
+            }
+            let optFn = function() {}
+            optFn.onTrace = onTrace
+            let optArr = []
+            optArr.onTrace = onTrace
+            let optProto = Object.create({ onTrace }) //原型為其他一般物件者非一般物件(其鍵為繼承之鍵)
+            let optNullProto = Object.create(null)
+            optNullProto.onTrace = onTrace
+
+            //[標籤, opt, onTrace是否被讀取而呼叫]; 後兩者為對照組(一般物件之自有鍵確實被讀取, 證明前四者未被呼叫非因onTrace無效)
+            let cases = [
+                ['類別實例', new OptCls(), false],
+                ['函數', optFn, false],
+                ['陣列', optArr, false],
+                ['原型為其他物件', optProto, false],
+                ['原型為null之一般物件', optNullProto, true],
+                ['一般物件', { onTrace }, true],
+            ]
+            let res = []
+            for (let [label, o] of cases) {
+                calls.n = 0
+                let r = await downloadFiles(env.st, env.fds.fdDwStorageTemp, o)
+                res.push({ label, names: _.map(r.files, 'name'), failed: r.failed, called: calls.n > 0 })
+            }
+            assert.strict.deepEqual(res, cases.map(([label, , called]) => ({ label, names, failed: [], called })))
+
+            //一般物件之鍵讀取拋錯: 取預設照常下載, debug為true時警告(固定詞彙、reason為'unreadable', 不含輸入值)
+            getOptReader.resetWarned()
+            let logs = []
+            let infos = []
+            let optGetter = {
+                debug: true,
+                funLog: (msg, info) => {
+                    logs.push(msg)
+                    infos.push(info)
+                },
+            }
+            Object.defineProperty(optGetter, 'timeRound', {
+                enumerable: true,
+                get: () => {
+                    throw new Error('getter error')
+                },
+            })
+            let r2 = await downloadFiles(env.st, env.fds.fdDwStorageTemp, optGetter)
+            assert.strict.deepEqual({ names: _.map(r2.files, 'name'), failed: r2.failed, logs, infos }, {
+                names,
+                failed: [],
+                logs: ['[w-dwdata-ftp downloadFiles] invalid opt.timeRound: must be a non-negative integer of milliseconds, using default 0'],
+                infos: [{ fn: 'w-dwdata-ftp downloadFiles', reason: 'unreadable', key: 'timeRound' }],
+            })
+        }
+        finally {
+            getOptReader.resetWarned()
+            await env.clean()
+        }
+    })
+
     //外來錯誤文字遮罩
     it('downloadFiles(FTP): 外來錯誤文字(伺服器回覆內含密碼)於srLog、onTrace、failed與reject之訊息皆遮罩, 非帳密之文字原樣保留', async () => {
         let env = await setup('mk_ftp', 'FTP', { password: pwSecret, optSrv: { failRetr: nameFail, failRetrTimes: Infinity, failRetrText: ` ${pwSecret}` } })

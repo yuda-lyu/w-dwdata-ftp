@@ -68,11 +68,34 @@ describe('optReader', function() {
         assert.ok(srcFtp.includes('debug: rd.debug') && srcFtp.includes('funLog: rd.funLog'), 'WDwdataFtp須以rd.debug與rd.funLog轉傳給downloadFiles(下游不再讀自己之opt以外之來源)')
     })
 
-    it('wsemi getOptReader可用(版本須為1.9.82以上)且帶resetWarned', function() {
+    it('接線: downloadFiles之整數類執行參數(retry、retryInterval、timeFile、timeRound)各經rd.int讀取1處, 不自行以iseint檢測、不以Number轉換rd之回傳', function() {
+        //掃描式之盲點自測: 抓得到舊寫法(匯入、呼叫、Number包rd), 不誤抓註解內之字樣與rd.int
+        let reIseint = /\biseint\s*\(|\bimport\s+iseint\b/
+        let reNumRd = /\bNumber\(\s*rd\b/
+        for (let s of [`import iseint from 'wsemi/src/iseint.mjs'`, `(v) => iseint(v, { use: 'count' })`, `iseint (v)`]) {
+            assert.ok(reIseint.test(s), `掃描器須抓到: ${s}`)
+        }
+        assert.ok(reNumRd.test(`Number(rd('retry', 2, f, 'd', '2'))`) && reNumRd.test('Number( rd(k))'), '掃描器須抓到Number包rd之寫法')
+        for (let s of ['//整數類執行參數經rd.int(iseint判定)', `rd.int('retry', 2, { use: 'count' }, 'a non-negative integer')`]) {
+            assert.ok(!reIseint.test(s) && !reNumRd.test(s), `掃描器不得誤抓: ${s}`)
+        }
+
+        let srcDw = fs.readFileSync('./src/downloadFiles.mjs', 'utf8')
+        for (let k of ['retry', 'retryInterval', 'timeFile', 'timeRound']) {
+            let n = [...srcDw.matchAll(new RegExp(`\\brd\\.int\\('${k}',`, 'g'))].length
+            assert.ok(n === 1, `downloadFiles之${k}須經rd.int讀取恰1處(實際${n})`)
+            assert.ok(!new RegExp(`\\brd\\('${k}',`).test(srcDw), `downloadFiles之${k}不得以rd(寬鬆讀取加自寫檢測)讀取`)
+        }
+        assert.ok(!reIseint.test(srcDw), 'downloadFiles不得自寫iseint檢測(呼叫或匯入iseint; 由rd.int判定)')
+        assert.ok(!reNumRd.test(srcDw), 'downloadFiles不得以Number轉換rd之回傳(由rd.int轉為數值)')
+    })
+
+    it('wsemi getOptReader可用(版本須為1.9.91以上, 帶rd.int)且帶resetWarned', function() {
         assert.ok(typeof getOptReader === 'function', 'getOptReader須為函數')
         assert.ok(typeof getOptReader.resetWarned === 'function', 'getOptReader.resetWarned須為函數')
         let rd = getOptReader('w-dwdata-ftp test', { a: 1 })
         assert.ok(typeof rd === 'function' && typeof rd.read === 'function', 'rd與rd.read須為函數')
+        assert.ok(typeof rd.int === 'function', 'rd.int須為函數(wsemi 1.9.91起)')
         assert.ok(rd.read('a') === 1 && rd.debug === false && rd.funLog === null, 'rd.read須讀原值, 未給debug時rd.debug為false、rd.funLog為null')
     })
 

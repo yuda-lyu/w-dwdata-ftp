@@ -69,7 +69,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  * @param {String} [st.password=''] 輸入密碼字串，預設''
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'
  * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，不得為opt.fdDwStorageTemp或其內，詳見downloadFiles
- * @param {Object} [opt={}] 輸入設定物件，預設{}；非預期之輸入視為未給改用預設
+ * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設，預設{}
  * @param {Boolean} [opt.useExpandOnOldFiles=false] 輸入來源檔案是否僅為增量檔案布林值，預設false
  * @param {String} [opt.fdTagRemove='./_tagRemove'] 輸入暫存標記為刪除數據資料夾字串，預設'./_tagRemove'
  * @param {String} [opt.fdDwStorageTemp='./_dwStorageTemp'] 輸入最新下載檔案存放資料夾字串，預設'./_dwStorageTemp'

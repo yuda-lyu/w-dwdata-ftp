@@ -2,6 +2,13 @@
 
 > 執行時累積之經驗,留給後續嘗試、執行、判斷。現況見 `sgud/state/state.md`,規則見 `sgud/rule/rulebook.md`。
 
+## 整數類 opt 改用 `rd.int` 與 opt 須為一般物件(2026-12-01,wsemi 1.9.91,排程第 789 項)
+
+1. **`rd.int` 與舊寫法 `Number(rd(鍵, 預設, (v) => iseint(v, spec), 描述, 預設描述))` 等價**:對拍 80,300 案(固定與隨機語料)回傳值與警告逐案相同,唯 `-0`(數字或字串)由 `-0` 變為 `0`;`rd.int` 之預設值描述為 `String(預設)`,與舊寫法手寫之 `'2'`、`'2000'`、`'100000'`、`'0'` 相同,故警告字樣不變。
+2. **`Object.create(proto)` 不是「有繼承鍵之一般物件」**:wsemi 1.9.91 判一般物件看原型是否為 `Object.prototype` 或 `null`,故 `Object.create({ … })` 整份視為非一般物件、全部鍵取預設。`WDwdataFtp` 以此類 opt 實跑時各資料夾取預設(cwd 之 `./_dwStorage` 等),首版測試因此於 repo 根留下 7 個資料夾(已清除、該案已刪)。非一般物件之 opt 只以 `downloadFiles`(預設不寫 cwd 以外之處:`fdDwStorageTemp` 為必須參數)實跑驗證。
+3. **原始碼掃描型之接線斷言勿把註解算入**:首版以 `\biseint\b` 斷言 src 不用 `iseint`,被 src 註解「iseint判定」觸發而紅;改為只抓 `iseint(` 呼叫與 `import iseint`,並加盲點自測(註解不誤抓)。
+4. **wsemi 1.9.90 → 1.9.91 之核對**:以本套件 `src`、測試(主入口之 `w.xxx`)、`w-ftp`／`w-dwdata-builder`／`w-data-scheduler` 之深層匯入為起點,展開相對 import 之封閉集 132 檔,有程式改動 8 檔(`getOptReader`、`fsCopyFileCore`、`fsDeleteFileCore`、`fsRenameFileCore`、`fsWriteTextAtomic`(Core)、`_fsLink`、`_fsSafe`);本套件之路徑皆由已檢查之名稱組成(不以分隔字元結尾、最末段非 `.`／`..`),不比對 `fsDeleteFile` 之訊息,不用原子寫入,故無影響;`fsTaskCp` 之紀錄改由新原子寫入寫出,屬 w-data-scheduler。`w-package-tools` 不匯入 wsemi。
+
 ## 名稱、落點、資料夾與結果檢查改用 wsemi(2026-11-29,wsemi 1.9.86,排程第 725、728、731 項下游配合)
 
 1. **升版本身就改變行為**:資料夾判定收嚴(掛載點型目錄連結不再是資料夾,資料夾選項本身為此型態者每輪取消)、複製目標為他檔之硬連結時先移除再寫、資料夾判定起用 `realpathSync.native`。對照時分三組量:舊碼＋舊依賴、舊碼＋新依賴、新碼＋新依賴;只比後兩組會把升版之改變當成與改碼無關而漏寫。舊依賴組須把套件自身、傳遞用到 wsemi 之 w-ftp、建構器、排程器一起放進鏡像根之 `node_modules`,否則它們仍解析到新版。
