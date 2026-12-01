@@ -1,11 +1,11 @@
 {
   "name": "w-dwdata-ftp",
-  "version": "1.1.60",
+  "version": "1.1.61",
   "main": "dist/w-dwdata-ftp.umd.js",
   "dependencies": {
-    "w-dwdata-builder": "^1.1.53",
-    "w-ftp": "^1.0.89",
-    "wsemi": "^1.9.91"
+    "w-dwdata-builder": "^1.1.54",
+    "w-ftp": "^1.0.91",
+    "wsemi": "^1.9.92"
   },
   "devDependencies": {
     "ssh2": "^1.17.0",
