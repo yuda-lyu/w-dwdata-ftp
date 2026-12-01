@@ -13,6 +13,7 @@ import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import maskDiagErr from 'wsemi/src/maskDiagErr.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
 import fsCleanFolder from 'wsemi/src/fsCleanFolder.mjs'
@@ -21,6 +22,7 @@ import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
+import readDownloadTemp from './readDownloadTemp.mjs'
 
 
 /**
@@ -53,8 +55,8 @@ import genCallSrLog from './genCallSrLog.mjs'
  * @param {String} [st.username=''] 輸入帳號字串，預設''
  * @param {String} [st.password=''] 輸入密碼字串，預設''
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'
- * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果)，否則reject且不下載
- * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串
+ * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果)，否則reject且不下載；屬寫入目標，給了而無效(非原始字串、空字串、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給
+ * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設，預設{}
  * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null；紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響下載(不等待其完成)，並於console輸出固定訊息'srLog.info failed'或'srLog.error failed'(不含原錯誤)
  * @param {Integer} [opt.retry=2] 輸入各檔下載失敗後最多重試次數之非負整數，0代表不重試，預設2(各檔最多下載1+2次)
@@ -154,11 +156,18 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) 
         return maskDiagText(getErrorMessage(err), secrets.reject)
     }
 
-    //check, st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果; 必須參數之非預期輸入報錯, 訊息不回顯值
-    let fdDownloadTemp = get(st, 'fdDownloadTemp')
-    if (!isestr(fdDownloadTemp)) {
-        fdDownloadTemp = './_wftpDownloadTemp'
+    //check, fdDwStorageTemp(必要參數, 下載前清空)與st.fdDownloadTemp(w-ftp寫入下載暫存檔之資料夾)皆為寫入目標: 無效(非原始字串、空字串、含NUL)即拒絕(固定訊息、不回顯值), 先於清空與下載, 不改用預設
+    let msgOut = chkPath(fdDwStorageTemp, 'fdDwStorageTemp')
+    if (msgOut !== '') {
+        throw new Error(msgOut)
     }
+    let rTemp = readDownloadTemp(st)
+    if (rTemp.msg !== '') {
+        throw new Error(rTemp.msg)
+    }
+
+    //st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果; 必須參數之非預期輸入報錯, 訊息不回顯值
+    let fdDownloadTemp = rTemp.fd
     let fdTempOut = path.resolve(fdDwStorageTemp)
     let fdTempDl = path.resolve(fdDownloadTemp)
     if (path.relative(fdTempOut, fdTempDl) === '' || chkServerName.isStrictInside(fdTempOut, fdTempDl)) { //同一資料夾, 或嚴格位於其內
@@ -174,10 +183,11 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) 
         //fsCleanFolder, 清空失敗(前輪檔案仍在)須視為整輪失敗, 否則前輪檔案會被當成本輪下載成果交出
         chkFsResult(fsCleanFolder(fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
 
-        //newFtp
+        //newFtp, fdDownloadTemp以上方檢測通過之值覆蓋(展開st會再讀一次該鍵, 存取器可回傳不同之值), 使w-ftp所用即所檢測; 未給時為w-ftp之預設'./_wftpDownloadTemp', 同w-ftp自行取預設
         let newFtp = () => {
             return WFtp({
                 ...st,
+                fdDownloadTemp,
                 timeLimit: timeFile,
             })
         }

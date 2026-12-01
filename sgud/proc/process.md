@@ -32,3 +32,5 @@
 - `WDwdataFtp` 之使用端 `funBeforeEnd` 收到本輪結果 `{ success, failed, msgCancel }`;單項處理失敗不中止本輪(w-data-scheduler 1.0.77 起)。
 - 以鏡像方式同步 `downloadFiles` 結果之使用端須自行處理 `failed`;其中 `name` 為空字串者為名稱被拒之檔(R-SN-04),含此類條目之輪不應刪除既有檔。
 - `srLog` 各函數之拋錯與 reject 不再中斷下載或搬移(R-LOG-01);要中止一輪須由 `funAfterStart`、`funDownload`、`funGetCurrent` 拋錯。
+- 寫入、清空或刪除目標之路徑(`WDwdataFtp` 8 個資料夾鍵、`st.fdDownloadTemp`、`downloadFiles` 第 2 參數)給了而無效即拒,不再退回 cwd 之預設夾;要用預設請不給或給 `undefined`／`null`(R-WT-01)。`WDwdataFtp` 拒非一般物件之 opt。`timeToleranceRemove` 須為 0～`Number.MAX_SAFE_INTEGER` 之整數(或其十進位數字字串),給了而無效(含 `Infinity`)即拒,不再視為 0(R-WT-04);永不到期之防抖用 `Number.MAX_SAFE_INTEGER`。
+- 新增路徑參數時,先依帳本第 9 節分類(寫入目標即拒、只讀維持 K3),並於 `test/unit-writeTarget.test.mjs` 加該鍵之案。

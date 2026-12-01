@@ -7,15 +7,16 @@ import map from 'lodash-es/map.js'
 import filter from 'lodash-es/filter.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
-import isp0int from 'wsemi/src/isp0int.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import ispm from 'wsemi/src/ispm.mjs'
-import cdbl from 'wsemi/src/cdbl.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
+import cint from 'wsemi/src/cint.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
@@ -31,6 +32,7 @@ import fsGetFileBasicHash from 'wsemi/src/fsGetFileBasicHash.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import WDwdataBuilder from 'w-dwdata-builder/src/WDwdataBuilder.mjs'
 import { downloadFilesCore } from './downloadFiles.mjs'
+import readDownloadTemp from './readDownloadTemp.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
 
@@ -68,17 +70,17 @@ import genCallSrLog from './genCallSrLog.mjs'
  * @param {String} [st.username=''] 輸入帳號字串，預設''
  * @param {String} [st.password=''] 輸入密碼字串，預設''
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'
- * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，不得為opt.fdDwStorageTemp或其內，詳見downloadFiles
- * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設，預設{}
+ * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，不得為opt.fdDwStorageTemp或其內，詳見downloadFiles；使用預設下載函數時屬寫入目標，給了而無效(非原始字串、空字串、含NUL字元)即於建立資料夾前reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'或'invalid st.fdDownloadTemp: must not contain a NUL character'，undefined與null視為未給(用w-ftp之預設)
+ * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為決定刪除時機之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.<鍵>: must be a non-empty string'或'invalid opt.<鍵>: must not contain a NUL character'(不含輸入值，不改用預設)，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設，預設{}
  * @param {Boolean} [opt.useExpandOnOldFiles=false] 輸入來源檔案是否僅為增量檔案布林值，預設false
- * @param {String} [opt.fdTagRemove='./_tagRemove'] 輸入暫存標記為刪除數據資料夾字串，預設'./_tagRemove'
- * @param {String} [opt.fdDwStorageTemp='./_dwStorageTemp'] 輸入最新下載檔案存放資料夾字串，預設'./_dwStorageTemp'
- * @param {String} [opt.fdDwStorage='./_dwStorage'] 輸入合併儲存檔案資料夾字串，預設'./_dwStorage'
- * @param {String} [opt.fdDwAttime='./_dwAttime'] 輸入當前下載供比對hash用之數據資料夾字串，預設'./_dwAttime'
- * @param {String} [opt.fdDwCurrent='./_dwCurrent'] 輸入已下載供比對hash用之數據資料夾字串，預設'./_dwCurrent'
- * @param {String} [opt.fdResult=`./_result`] 輸入已下載數據所連動生成數據資料夾字串，預設`./_result`
- * @param {String} [opt.fdTaskCpActualSrc='./_taskCpActualSrc'] 輸入任務狀態之來源端完整資料夾字串，預設'./_taskCpActualSrc'
- * @param {String} [opt.fdTaskCpSrc='./_taskCpSrc'] 輸入任務狀態之來源端資料夾字串，預設'./_taskCpSrc'
+ * @param {String} [opt.fdTagRemove='./_tagRemove'] 輸入暫存標記為刪除數據資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_tagRemove'
+ * @param {String} [opt.fdDwStorageTemp='./_dwStorageTemp'] 輸入最新下載檔案存放資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_dwStorageTemp'
+ * @param {String} [opt.fdDwStorage='./_dwStorage'] 輸入合併儲存檔案資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_dwStorage'
+ * @param {String} [opt.fdDwAttime='./_dwAttime'] 輸入當前下載供比對hash用之數據資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_dwAttime'
+ * @param {String} [opt.fdDwCurrent='./_dwCurrent'] 輸入已下載供比對hash用之數據資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_dwCurrent'
+ * @param {String} [opt.fdResult=`./_result`] 輸入已下載數據所連動生成數據資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設`./_result`
+ * @param {String} [opt.fdTaskCpActualSrc='./_taskCpActualSrc'] 輸入任務狀態之來源端完整資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_taskCpActualSrc'
+ * @param {String} [opt.fdTaskCpSrc='./_taskCpSrc'] 輸入任務狀態之來源端資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_taskCpSrc'
  * @param {Function} [opt.funDownload=null] 輸入取得最新下載檔案hash之函數，回傳資料陣列，未給予時以downloadFiles下載至fdDwStorageTemp並寫出各檔hash至fdDwAttime，預設null
  * @param {Function} [opt.funGetCurrent=null] 輸入取得已下載檔案hash之函數，回傳資料陣列，未給予時取fdDwStorage第1層之檔案hash，預設null
  * @param {Function} [opt.funAdd=null] 輸入當有新資料時，需要連動處理之函數，須可重複執行，未給予時自fdDwStorageTemp複製`<id>`至`fdResult/<id>`(先寫新檔後移除該資料夾內其他項目，見上方說明)，預設null
@@ -93,7 +95,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，轉交downloadFiles，供測試與診斷以事件同步，事件種類見downloadFiles，預設null
  * @param {Boolean} [opt.debug=false] 輸入是否於opt出現非預期輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，同一鍵同一行程只警告一次，並轉交downloadFiles，預設false
  * @param {Function} [opt.funLog=null] 輸入警告之出口函數，格式為(msg, { fn, reason, key })=>{}，其中fn為警告來源之標籤'w-dwdata-ftp WDwdataFtp'(轉交給downloadFiles之鍵由其警告，標籤為'w-dwdata-ftp downloadFiles')，僅opt.debug為true時使用，未給則以console.warn輸出，預設null
- * @param {Number} [opt.timeToleranceRemove=0] 輸入刪除任務之防抖時長，單位ms，預設0，代表不使用
+ * @param {Integer} [opt.timeToleranceRemove=0] 輸入刪除任務之防抖時長，單位ms，須為0至Number.MAX_SAFE_INTEGER之整數(亦收數字字串，檢測通過即轉為數值)，0代表不使用；決定刪除時機，給了而無效(Infinity、超出安全整數、十六進位字串、負數、小數、非數字、讀取拋錯等)即於建立資料夾前reject固定訊息'invalid opt.timeToleranceRemove: must be a non-negative safe integer'(不含輸入值，不改用預設)，undefined與null視為未給，預設0
  * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info、warn與error，各接收一紀錄物件，供下載FTP檔案與偵測數據變更時紀錄各階段事件，未提供時不進行紀錄，其中warn用於本輪有逐項處理失敗項(事件fail-items-stage-main)與成功項找不到數據檔(事件move-data-to-current)時之紀錄，預設null；下載FTP檔案與搬移檔案階段之紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響本輪(不等待其完成)，偵測數據變更階段之呼叫由w-data-scheduler處理(1.0.79以上同樣接住)
  * @param {Boolean} [opt.useShowLog=true] 輸入是否於偵測數據變更過程將錯誤與取消訊息輸出至console布林值，下載FTP檔案與搬移檔案階段僅於紀錄函數失敗時輸出固定訊息(如'srLog.info failed')，其錯誤往上拋出後亦受此設定影響，預設true
  * @returns {Object} 回傳事件物件，可呼叫函數on監聽change與end事件，end事件之監聽函數接收本輪結果物件(內容同opt.funBeforeEnd所接收者)
@@ -192,50 +194,41 @@ let WDwdataFtp = async(st, opt = {}) => {
     //useExpandOnOldFiles
     let useExpandOnOldFiles = rd('useExpandOnOldFiles', false, isbol, 'a boolean', 'false')
 
-    //fdTagRemove
-    let fdTagRemove = rd('fdTagRemove', `./_tagRemove`, isestr, 'a non-empty string', `'./_tagRemove'`)
-
-    //fdDwStorageTemp, 最新下載檔案存放資料夾
-    let fdDwStorageTemp = rd('fdDwStorageTemp', `./_dwStorageTemp`, isestr, 'a non-empty string', `'./_dwStorageTemp'`)
-    if (!fsIsFolder(fdDwStorageTemp)) {
-        fsCreateFolder(fdDwStorageTemp)
+    //rdFd, 資料夾鍵一律為寫入、清空或刪除之目標(dspec輸入參數之檢測機制K3「寫入或刪除目標之路徑opt比照」, 第795項): 未給(undefined、null)取預設,
+    //給了而無效(非原始字串、空字串、含NUL、讀取拋錯)即拋固定訊息(V19, 不回顯值, 不改用預設), opt本身給了而非一般物件或不可讀亦拋錯(其可能含這些鍵, 視為未給將靜默退回預設夾);
+    //空字串與含NUL之判定交wsemi之chkPath(單一擁有者); 8個資料夾鍵須全數讀取檢測完成, 才建立任一資料夾(其後之建夾、清空、寫入皆用檢測通過之值)
+    let rdFd = (key, def) => {
+        let fd = rd.strict(key, def, (v) => typeof v === 'string', 'a non-empty string')
+        let msg = chkPath(fd, `opt.${key}`)
+        if (msg !== '') {
+            throw new Error(msg)
+        }
+        return fd
     }
 
-    //fdDwStorage, 合併儲存檔案資料夾
-    let fdDwStorage = rd('fdDwStorage', `./_dwStorage`, isestr, 'a non-empty string', `'./_dwStorage'`)
-    if (!fsIsFolder(fdDwStorage)) {
-        fsCreateFolder(fdDwStorage)
-    }
+    //fdTagRemove, 暫存標記為刪除數據資料夾(w-data-scheduler寫入與刪除標記檔)
+    let fdTagRemove = rdFd('fdTagRemove', `./_tagRemove`)
 
-    //fdDwAttime
-    let fdDwAttime = rd('fdDwAttime', `./_dwAttime`, isestr, 'a non-empty string', `'./_dwAttime'`)
-    if (!fsIsFolder(fdDwAttime)) {
-        fsCreateFolder(fdDwAttime)
-    }
+    //fdDwStorageTemp, 最新下載檔案存放資料夾(下載前與結束後清空)
+    let fdDwStorageTemp = rdFd('fdDwStorageTemp', `./_dwStorageTemp`)
 
-    //fdDwCurrent
-    let fdDwCurrent = rd('fdDwCurrent', `./_dwCurrent`, isestr, 'a non-empty string', `'./_dwCurrent'`)
-    if (!fsIsFolder(fdDwCurrent)) {
-        fsCreateFolder(fdDwCurrent)
-    }
+    //fdDwStorage, 合併儲存檔案資料夾(搬入檔案, 全量模式為鏡像同步)
+    let fdDwStorage = rdFd('fdDwStorage', `./_dwStorage`)
 
-    //fdResult
-    let fdResult = rd('fdResult', `./_result`, isestr, 'a non-empty string', `'./_result'`)
-    if (!fsIsFolder(fdResult)) {
-        fsCreateFolder(fdResult)
-    }
+    //fdDwAttime(清空並寫入hash檔)
+    let fdDwAttime = rdFd('fdDwAttime', `./_dwAttime`)
 
-    //fdTaskCpActualSrc
-    let fdTaskCpActualSrc = rd('fdTaskCpActualSrc', `./_taskCpActualSrc`, isestr, 'a non-empty string', `'./_taskCpActualSrc'`)
-    if (!fsIsFolder(fdTaskCpActualSrc)) {
-        fsCreateFolder(fdTaskCpActualSrc)
-    }
+    //fdDwCurrent(w-dwdata-builder同步與寫刪hash檔)
+    let fdDwCurrent = rdFd('fdDwCurrent', `./_dwCurrent`)
 
-    //fdTaskCpSrc
-    let fdTaskCpSrc = rd('fdTaskCpSrc', './_taskCpSrc', isestr, 'a non-empty string', `'./_taskCpSrc'`)
-    if (!fsIsFolder(fdTaskCpSrc)) {
-        fsCreateFolder(fdTaskCpSrc)
-    }
+    //fdResult(寫入與刪除`<id>`資料夾)
+    let fdResult = rdFd('fdResult', `./_result`)
+
+    //fdTaskCpActualSrc(w-data-scheduler寫入任務狀態)
+    let fdTaskCpActualSrc = rdFd('fdTaskCpActualSrc', `./_taskCpActualSrc`)
+
+    //fdTaskCpSrc(w-data-scheduler寫入任務狀態)
+    let fdTaskCpSrc = rdFd('fdTaskCpSrc', './_taskCpSrc')
 
     //funDownload
     let funDownload = rd('funDownload', null, isfun, 'a function', 'the built-in function')
@@ -258,6 +251,28 @@ let WDwdataFtp = async(st, opt = {}) => {
     //funBeforeEndCall
     let funBeforeEndCall = rd('funBeforeEnd', null, isfun, 'a function', 'null')
 
+    //timeToleranceRemove, 刪除任務之防抖時長, 決定fdResult/<id>等之刪除時機, 屬K3例外(第795項主控裁定): 給了而無效即拋固定訊息(V19, 不回顯值, 不改用預設), 先於建立資料夾;
+    //無效值若視為未給(0)即放寬為立即刪除(舊給Infinity者升版後資料被即時刪除), 違預設拒絕與衝突收嚴; undefined、null視為未給取0(不使用防抖)
+    //判準同iseint之{ use: 'safe', min: 0 }(0至Number.MAX_SAFE_INTEGER之整數或其數字字串; 防抖時長於排程器僅作時間差之比較, 不作計時器, 故不取用途'timer'之上限), 檢測通過即以cint轉為數值(-0為0)
+    //wsemi之rd.int遇無效取預設而不拋錯, 故以rd.strict配iseint判定(讀取拋錯、opt非一般物件亦拋錯)
+    let timeToleranceRemove = rd.strict('timeToleranceRemove', 0, (v) => iseint(v, { use: 'safe', min: 0 }), 'a non-negative safe integer')
+    timeToleranceRemove = cint(timeToleranceRemove) + 0 //+0使-0為0
+
+    //st.fdDownloadTemp, 預設下載函數所用(w-ftp寫入下載暫存檔之資料夾, 屬寫入目標): 給了而無效即於建立資料夾前拒絕(自給funDownload時不使用故不檢查)
+    if (!isfun(funDownload)) {
+        let msgDl = readDownloadTemp(st).msg
+        if (msgDl !== '') {
+            throw new Error(msgDl)
+        }
+    }
+
+    //建立資料夾, 須於上述全部資料夾鍵、timeToleranceRemove與st.fdDownloadTemp皆檢測通過之後
+    for (let fd of [fdDwStorageTemp, fdDwStorage, fdDwAttime, fdDwCurrent, fdResult, fdTaskCpActualSrc, fdTaskCpSrc]) {
+        if (!fsIsFolder(fd)) {
+            fsCreateFolder(fd)
+        }
+    }
+
     //optDw, 下載FTP檔案之重試、時限、觀察回調與警告設定, 原樣傳給downloadFiles, 由其檢測與給予預設值(轉傳之鍵由下游檢測)
     let optDw = {
         retry: rd.read('retry'),
@@ -268,10 +283,6 @@ let WDwdataFtp = async(st, opt = {}) => {
         debug: rd.debug,
         funLog: rd.funLog,
     }
-
-    //timeToleranceRemove
-    let timeToleranceRemove = rd('timeToleranceRemove', 0, isp0int, 'a non-negative integer', '0')
-    timeToleranceRemove = cdbl(timeToleranceRemove)
 
     //srLog, 讀取拋錯(存取器)視為未給
     let srLog = rd.read('srLog')

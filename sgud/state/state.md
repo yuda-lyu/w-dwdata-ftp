@@ -11,7 +11,8 @@
 | 回傳 `{ files, failed }` | R-DL-05 | 已做(破壞性變更,無相容層) | 同上 |
 | `st.fdDownloadTemp` 位置檢查 | R-DL-07 | 已做(含 w-ftp 預設暫存區) | 同上 |
 | `timeFile`、`timeRound` | R-DL-08 | 已做(預設 100000ms、0) | 同上 |
-| opt 檢測與 `debug` 警告 | R-DL-09 | 已做;一律經 wsemi `getOptReader`(1.9.82 起公開;原 `src/_optReader.mjs` 已刪;`funLog` 第 2 引數之 `fn` 為整個 tag);`downloadFiles` 之整數類 4 鍵經 `rd.int`(2026-12-01,第 789 項,尚未發布);opt 須為一般物件、只讀自有屬性、讀取拋錯於 `debug` 時警告 `unreadable`(wsemi 1.9.91 之行為,README〈Breaking changes〉) | 同上、`test/unit-optReader.test.mjs` |
+| opt 檢測與 `debug` 警告 | R-DL-09 | 已做;一律經 wsemi `getOptReader`(1.9.82 起公開;原 `src/_optReader.mjs` 已刪;`funLog` 第 2 引數之 `fn` 為整個 tag);`downloadFiles` 之整數類 4 鍵經 `rd.int`(2026-12-01,第 789 項,已發布 1.1.62);`WDwdataFtp` 之 `timeToleranceRemove` 為 K3 例外、給了而無效即拒(R-WT-04;2026-12-02,第 795 項,尚未發布);opt 須為一般物件、只讀自有屬性、讀取拋錯於 `debug` 時警告 `unreadable`(wsemi 1.9.91 之行為,README〈Breaking changes〉);`WDwdataFtp` 拒非一般物件之 opt(因讀嚴格鍵,R-WT-01) | 同上、`test/unit-optReader.test.mjs`、`test/unit-writeTarget.test.mjs` |
+| 寫入目標之路徑與刪除時機(`timeToleranceRemove`)給了而無效即拒(K3 例外)、全部檢測後才建夾、檢查之值即使用之值 | R-WT-01~04 | 已做(2026-12-02,第 795 項,尚未發布;`timeToleranceRemove` 即拒為主控裁定):`WDwdataFtp` 8 個資料夾鍵(`rdFd`:`rd.strict`＋wsemi `chkPath`)、`st.fdDownloadTemp`(`src/readDownloadTemp.mjs`,內部模組;`WDwdataFtp` 僅於預設 `funDownload` 時)、`downloadFiles` 第 2 參數;只讀之 `st.fdIni` 維持;分類表見帳本第 9 節 | `test/unit-writeTarget.test.mjs` |
 | `onTrace` 觀察回調 | R-DL-10 | 已做(`ls`、`attempt`、`done`、`fail`、`retry`、`reconnect`、`giveup`、`expired`) | 同上 |
 | 外來錯誤文字遮罩 | R-DL-11 | 已做;`WDwdataFtp` 之 `move-files-to-storage` 錯誤文字遮罩路徑未涵蓋 | 同上 |
 | `WDwdataFtp` 全量模式沿用失敗檔之前次版本 | R-WD-01 | 已做 | 同上 |
@@ -32,9 +33,21 @@
 
 ## 依賴與版本
 
-- `w-ftp ^1.0.88`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.91`(本庫用其 `isFileName`、`isPathInside`、`chkFsResult`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕;`rd.int` 與 opt 須為一般物件〔1.9.91〕);`w-dwdata-builder ^1.1.52`(單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
-- `package-lock.json` 現鎖 `wsemi` 1.9.91、`w-data-scheduler` 1.0.83、`w-dwdata-builder` 1.1.52、`w-ftp` 1.0.88(2026-12-01 只升 wsemi,其餘自有套件版本未變)。
-- 套件 `version` 本輪未動(現為 1.1.58;破壞性變更由發布流程決定版號)。
+- `w-ftp ^1.0.92`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.93`(本庫用其 `isFileName`、`isPathInside`、`chkFsResult`、`chkPath`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕;`rd.int`、`rd.strict` 與 opt 須為一般物件〔1.9.91〕);`w-dwdata-builder ^1.1.55`(單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
+- 安裝之版本:`wsemi` 1.9.93、`w-ftp` 1.0.92、`w-dwdata-builder` 1.1.55、`w-data-scheduler` 1.0.86(2026-12-02 查 `node_modules`)。
+- 套件 `version` 本輪未動(現為 1.1.62,與已發布者同;第 795 項之破壞性變更由發布流程決定版號)。
+
+## 最近一次驗證(2026-12-02,第 795 項最末輪:`timeToleranceRemove` 即拒;wsemi 1.9.93)
+
+- Windows `npm test`(`mocha --parallel`)256 通過、4 略過(同前)、0 失敗;`unit-writeTarget` 之 `timeToleranceRemove` 無效值案改為「即拒」(20 值)並新增讀取拋錯 1 案,有效值案增為 9 值;`unit-optReader` 之 `timeToleranceRemove` 接線案改為 `rd.strict`＋`iseint`;`unit-downloadFail` 之 `debug` 警告案拿掉 `timeToleranceRemove`。`unit-writeTarget` 與 `unit-optReader` 連跑 20 次皆 38／0。
+- 修前鏡像根(本輪改動前之工作樹 `src`)跑 `unit-writeTarget` 與 `unit-optReader`:3 紅(無效值即拒、讀取拋錯、接線)、35 綠(含有效與未給之回歸守門)。
+- 對 `src` 植入 18 項單點變異:16 殺、2 項等價(拿掉 `rd.strict` 之判型,見下節;`timeToleranceRemove` 檢測後不以 `cint` 轉值:下游以 `isp0int`＋`cdbl` 自讀,對 200,013 個有效值所得 0 差異,工具自檢可分辨)。eslint 0;JSDoc 產製無錯;以公開入口於沙盒實跑 5 種無效值皆以固定訊息拒絕、沙盒無新增項目。
+
+## 最近一次驗證(2026-12-02,第 795 項;wsemi 1.9.93)
+
+- Windows `npm test`(`mocha --parallel`)255 通過、4 略過(同前)、0 失敗;新增 `test/unit-writeTarget.test.mjs` 29 案、`unit-optReader` 接線 3 案;`unit-downloadFail` 之 `st.fdDownloadTemp` 位置案移除含 NUL 之值(改由 R-WT-01 先拒,移至新檔)。新檔與 `unit-optReader` 連跑 20 次皆 37／0。
+- 修前鏡像根(HEAD 之 `src`)跑新檔與 `unit-optReader`:新增與改動之 27 案紅(含單一擁有者接線案:新模組不存在)、9 綠(有效輸入與未給之回歸守門 4 案及既有接線 5 案);前一輪中斷之草稿:檢查之值即使用之值 1 案紅、單一擁有者接線案紅(斷言層)。
+- 對 `src` 植入 15 項單點變異:14 殺、1 項等價(拿掉 `rd.strict` 之判型、全交 `chkPath`:原碼與變異碼對 100,086 案結果 0 差異,工具自檢可分辨)。`timeToleranceRemove` 新舊讀法對拍 52 項語料,10 項不同皆屬預期(其中 9 項無效值於最末輪改為即拒,R-WT-04),工具以 `min: 1` 之變異自檢可分辨。eslint 0;JSDoc 產製無錯(輸出導至暫存夾,`docs/` 未動);以公開入口於沙盒實跑 7 種無效輸入皆以固定訊息拒絕、沙盒無任何新增項目。非 Windows 未實跑(本輪無平台分支之改動)。
 
 ## 最近一次驗證(2026-12-01,第 789 項;wsemi 1.9.91)
 
@@ -83,8 +96,9 @@
 
 ## 已知缺口與待辦
 
-- `WDwdataFtp` 之 `timeToleranceRemove` 仍以 `rd`＋`isp0int`＋`cdbl` 讀取(收 `Infinity`、`'0x10'`、非安全整數),未改 `rd.int`:語意不同,是否收嚴待裁示(R-DL-09)。
-- `WDwdataFtp` 之資料夾鍵(`fdDwStorageTemp`、`fdDwStorage`、`fdResult` 等 9 個,決定寫入目標)以寬鬆讀取:給了而無效、或 opt 非一般物件(wsemi 1.9.91 起含類別實例、`Object.create(x)`)時靜默改用 cwd 之預設資料夾。是否依 dspec V4「K3 例外之鍵(決定寫入目標)」改 `rd.strict`(給了而無效即拒、非一般物件 opt 即拒)待裁示(R-DL-09)。
+- 下游 w-dwdata-tweqmp 以 `isp0int`＋`cdbl` 自讀 `timeToleranceRemove` 後轉交:使用端給 `Infinity`／`'Infinity'` 者經其轉為 `Number.MAX_VALUE` 傳入,改版後於本套件入口被拒(R-WT-04);該套件之比照由主控另排(第 795 項裁定)。
+- w-ftp(1.0.92)自身之 `opt.fdDownloadTemp` 給了而無效仍視為未給(用預設);本套件已於轉交前檢查並以檢測值覆蓋(R-WT-03),直接使用 w-ftp 者不受本套件保護(屬 w-ftp)。
+- 下游 w-dwdata-tweqmp 之資料夾鍵自讀為 `isestr`(含 NUL 之字串照轉),改版後含 NUL 者於本套件入口被拒;其自身之寫入目標鍵是否比照 K3 例外,屬該套件(主控另排)。
 
 - `w-dwdata-builder` 1.1.47 自身呼叫之 `srLog.warn`(事件 `move-data-to-current`)其 reject 未接住,仍成為未處理之 rejection(本套件不繞過;待建構器之新版,再升 `w-dwdata-builder`)。
 - 使用端既有 lockfile 鎖在 `w-data-scheduler` 1.0.78 者,其排程器階段之紀錄呼叫仍不接住,須自行更新。

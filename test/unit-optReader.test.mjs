@@ -90,6 +90,62 @@ describe('optReader', function() {
         assert.ok(!reNumRd.test(srcDw), 'downloadFiles不得以Number轉換rd之回傳(由rd.int轉為數值)')
     })
 
+    //timeToleranceRemove為K3例外(第795項主控裁定, 給了而無效即拒): 以rd.strict配iseint({ use: 'safe', min: 0 })判定, 通過後以cint轉為數值; 不以rd(寬鬆)、rd.int(無效取預設)讀取, 不用isp0int、cdbl
+    it('接線: WDwdataFtp之timeToleranceRemove經rd.strict(判型為iseint之{ use: \'safe\', min: 0 })讀取恰1處並以cint轉為數值, 不以rd、rd.int讀取, 不用isp0int與cdbl', function() {
+        let reOld = /\bisp0int\b|\bcdbl\b/
+        for (let s of [`import isp0int from 'wsemi/src/isp0int.mjs'`, `rd('timeToleranceRemove', 0, isp0int, 'a non-negative integer', '0')`, `cdbl(timeToleranceRemove)`]) {
+            assert.ok(reOld.test(s), `掃描器須抓到: ${s}`)
+        }
+        for (let s of ['//整數類執行參數經rd.int', `rd.int('timeToleranceRemove', 0, { use: 'safe', min: 0 }, 'a non-negative integer')`]) {
+            assert.ok(!reOld.test(s), `掃描器不得誤抓: ${s}`)
+        }
+        let srcFtp = fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8')
+        let code = srcFtp.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
+        let reStrict = /\brd\.strict\('timeToleranceRemove', 0, \(v\) => iseint\(v, \{ use: 'safe', min: 0 \}\), 'a non-negative safe integer'\)/g
+        let n = [...code.matchAll(reStrict)].length
+        assert.ok(n === 1, `WDwdataFtp之timeToleranceRemove須經rd.strict配iseint讀取恰1處(實際${n})`)
+        assert.ok(/\btimeToleranceRemove = cint\(timeToleranceRemove\)/.test(code), 'timeToleranceRemove檢測通過後須以cint轉為數值')
+        let nAll = [...code.matchAll(/\brd(\.int|\.read)?\('timeToleranceRemove'/g)].length
+        assert.ok(nAll === 0, `WDwdataFtp不得以rd、rd.int、rd.read讀取timeToleranceRemove(實際${nAll})`)
+        assert.ok(!reOld.test(code), 'WDwdataFtp不得再用isp0int或cdbl')
+        let posRead = code.indexOf(`rd.strict('timeToleranceRemove',`)
+        let posFirstCreate = code.indexOf('fsCreateFolder(')
+        assert.ok(posRead > 0 && posFirstCreate > posRead, 'timeToleranceRemove須於建立任一資料夾前檢測')
+    })
+
+    it('接線: WDwdataFtp之8個資料夾鍵(寫入、清空或刪除目標)各經rdFd(rd.strict加wsemi chkPath)讀取恰1處, 不以rd(寬鬆讀取)讀取; 8鍵讀完檢測後才建立資料夾', function() {
+        let keys = ['fdTagRemove', 'fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
+        let srcFtp = fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8')
+        let code = srcFtp.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
+        assert.ok(/import chkPath from 'wsemi\/src\/chkPath\.mjs'/.test(code), 'WDwdataFtp須匯入wsemi chkPath')
+        assert.ok(/\brd\.strict\(key, def, \(v\) => typeof v === 'string', 'a non-empty string'\)/.test(code), 'rdFd須以rd.strict讀取')
+        assert.ok(/\bchkPath\(fd, `opt\.\$\{key\}`\)/.test(code), 'rdFd須以chkPath檢測(空字串、含NUL)')
+        for (let k of keys) {
+            let n = [...code.matchAll(new RegExp(`\\brdFd\\('${k}',`, 'g'))].length
+            assert.ok(n === 1, `${k}須經rdFd讀取恰1處(實際${n})`)
+            assert.ok(!new RegExp(`\\brd\\('${k}',`).test(code), `${k}不得以rd(寬鬆讀取)讀取`)
+        }
+        let posLastRead = Math.max(...keys.map((k) => code.indexOf(`rdFd('${k}',`)))
+        let posFirstCreate = code.indexOf('fsCreateFolder(')
+        assert.ok(posLastRead > 0 && posFirstCreate > posLastRead, '須8鍵全數讀取檢測後才建立任一資料夾')
+        assert.ok(code.indexOf('readDownloadTemp(st)') > 0 && code.indexOf('readDownloadTemp(st)') < posFirstCreate, 'st.fdDownloadTemp須於建立資料夾前檢測')
+    })
+
+    it('接線: st.fdDownloadTemp之讀取與檢測僅於src/readDownloadTemp.mjs(單一擁有者), downloadFiles與WDwdataFtp皆匯入之; downloadFiles之匯出維持為downloadFilesCore與預設匯出', function() {
+        let strip = (s) => s.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
+        let srcRt = strip(fs.readFileSync('./src/readDownloadTemp.mjs', 'utf8'))
+        assert.ok(/\bget\(st, 'fdDownloadTemp'\)/.test(srcRt) && /\bchkPath\(v, 'st\.fdDownloadTemp'\)/.test(srcRt), 'readDownloadTemp須讀st.fdDownloadTemp並以chkPath檢測')
+        let srcDw = strip(fs.readFileSync('./src/downloadFiles.mjs', 'utf8'))
+        let srcFtp = strip(fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8'))
+        for (let [name, code] of [['downloadFiles', srcDw], ['WDwdataFtp', srcFtp]]) {
+            assert.ok(/import readDownloadTemp from '\.\/readDownloadTemp\.mjs'/.test(code), `${name}須匯入readDownloadTemp`)
+            assert.ok(!/\blet readDownloadTemp\b|\bfunction readDownloadTemp\b/.test(code), `${name}不得自寫readDownloadTemp`)
+            assert.ok(!/\bget\(st,\s*['"]fdDownloadTemp['"]/.test(code), `${name}不得自行讀st.fdDownloadTemp`)
+        }
+        let exportsDw = [...srcDw.matchAll(/^export\s+(.+)$/gm)].map((m) => m[1].trim())
+        assert.deepStrictEqual(exportsDw, ['{ downloadFilesCore }', 'default downloadFiles'], 'downloadFiles之匯出不得改變')
+    })
+
     it('wsemi getOptReader可用(版本須為1.9.91以上, 帶rd.int)且帶resetWarned', function() {
         assert.ok(typeof getOptReader === 'function', 'getOptReader須為函數')
         assert.ok(typeof getOptReader.resetWarned === 'function', 'getOptReader.resetWarned須為函數')

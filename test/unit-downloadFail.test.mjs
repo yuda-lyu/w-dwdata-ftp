@@ -563,7 +563,6 @@ describe('downloadFail', function() {
                 fdIn,
                 `${env.fds.fdDwStorageTemp}/../${_.last(env.fds.fdDwStorageTemp.split('/'))}`,
                 `${env.fds.fdDwStorageTemp}/..in`, //名稱以..起首仍在其內
-                `${env.fds.fdDwStorageTemp}/n\u{0000}`, //含NUL者照路徑字串判定, 不因無法判定而放行
                 path.resolve(env.fds.fdDwStorageTemp, 'abs'),
             ]
             for (let fd of fdsIn) {
@@ -905,7 +904,7 @@ describe('downloadFail', function() {
     })
 
     //opt須為一般物件(規則R-DL-09; wsemi 1.9.91之getOptReader, dspec輸入參數之檢測機制V4、V11): 以onTrace是否被呼叫觀察該鍵是否被讀取
-    //WDwdataFtp經同一讀取器(接線見unit-optReader), 其非一般物件之opt使各資料夾取預設(位於cwd), 故不以實跑驗證
+    //WDwdataFtp經同一讀取器(接線見unit-optReader), 其資料夾鍵為嚴格鍵(寫入目標), 非一般物件之opt即拒絕, 實跑見unit-writeTarget
     it('downloadFiles: opt須為一般物件(原型為Object.prototype或null): 類別實例、函數、陣列、原型為其他物件(Object.create)之opt之各鍵皆視為未給, 鍵之讀取拋錯於debug為true時以reason為unreadable警告', async () => {
         let env = await setup('v4_sftp', 'SFTP')
         try {
@@ -2053,8 +2052,7 @@ describe('downloadFail', function() {
             let round1 = await runRound(env, {
                 useExpandOnOldFiles: bad,
                 funRemove: bad,
-                funAdd: bad,
-                timeToleranceRemove: -1,
+                funAdd: bad, //timeToleranceRemove為K3例外(給了而無效即拒, 見unit-writeTarget), 不列於本案
                 useShowLog: bad,
                 retry: bad,
                 debug: true,
@@ -2073,7 +2071,6 @@ describe('downloadFail', function() {
             assert.strict.deepEqual(infos.map((v) => `${v.fn}.${v.key}`).sort(), [ //funLog第2引數之fn為wsemi getOptReader之tag(整個'w-dwdata-ftp <函數名>')
                 'w-dwdata-ftp WDwdataFtp.funAdd',
                 'w-dwdata-ftp WDwdataFtp.funRemove',
-                'w-dwdata-ftp WDwdataFtp.timeToleranceRemove',
                 'w-dwdata-ftp WDwdataFtp.useExpandOnOldFiles',
                 'w-dwdata-ftp WDwdataFtp.useShowLog',
                 'w-dwdata-ftp downloadFiles.retry',
