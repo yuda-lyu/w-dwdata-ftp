@@ -1,12 +1,12 @@
 {
   "name": "w-dwdata-ftp",
-  "version": "1.1.75",
+  "version": "1.1.76",
   "description": "由FTP或SFTP下載檔案並依檔案變更驅動任務之建構器",
   "main": "dist/w-dwdata-ftp.umd.js",
   "dependencies": {
-    "w-dwdata-builder": "^1.1.65",
-    "w-ftp": "^1.0.107",
-    "wsemi": "^1.9.111"
+    "w-dwdata-builder": "^1.1.66",
+    "w-ftp": "^1.0.108",
+    "wsemi": "^1.9.112"
   },
   "devDependencies": {
     "ssh2": "^1.17.0",
