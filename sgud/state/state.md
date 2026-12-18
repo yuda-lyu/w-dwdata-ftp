@@ -14,7 +14,8 @@
 | opt 檢測與 `debug` 警告 | R-DL-09 | 已做;一律經 wsemi `getOptReader`(1.9.82 起公開;原 `src/_optReader.mjs` 已刪;`funLog` 第 2 引數之 `fn` 為整個 tag);`downloadFiles` 之整數類 4 鍵經 `rd.int`(2026-12-01,第 789 項,已發布 1.1.62);`WDwdataFtp` 之 `timeToleranceRemove` 為 K3 例外、給了而無效即拒(R-WT-04;2026-12-02,第 795 項,尚未發布);opt 須為一般物件、只讀自有屬性、讀取拋錯於 `debug` 時警告 `unreadable`(wsemi 1.9.91 之行為,README〈Breaking changes〉);`WDwdataFtp` 拒非一般物件之 opt(因讀嚴格鍵,R-WT-01) | 同上、`test/unit-optReader.test.mjs`、`test/unit-writeTarget.test.mjs` |
 | 寫入目標之路徑與刪除時機(`timeToleranceRemove`)給了而無效即拒(K3 例外)、全部檢測後才建夾、檢查之值即使用之值 | R-WT-01~04 | 已做(2026-12-02,第 795 項,尚未發布;`timeToleranceRemove` 即拒為主控裁定):`WDwdataFtp` 8 個資料夾鍵(`rdFd`:`rd.strict`＋wsemi `chkPath`)、`st.fdDownloadTemp`(`src/readDownloadTemp.mjs`,內部模組;`WDwdataFtp` 僅於預設 `funDownload` 時)、`downloadFiles` 第 2 參數;只讀之 `st.fdIni` 維持;分類表見帳本第 9 節 | `test/unit-writeTarget.test.mjs` |
 | `onTrace` 觀察回調 | R-DL-10 | 已做(`ls`、`attempt`、`done`、`fail`、`retry`、`reconnect`、`giveup`、`expired`) | 同上 |
-| 外來錯誤文字遮罩 | R-DL-11 | 已做;`WDwdataFtp` 之 `move-files-to-storage` 錯誤文字遮罩路徑未涵蓋 | 同上 |
+| 外來文字遮罩 | R-DL-11、R-WD-05 | 已做;w-ftp 1.0.111 起真後端之伺服器回覆文字只在 reject 之 `errOrigin`,各輸出站點之遮罩以替身後端與替身 `fs` 驗(含 `move-files-to-storage`);`quit` 之成功回覆文字亦遮(2026-12-18,尚未發布) | 同上、`test/lib/stubWftp.mjs` |
+| `st.fdIni` 為空字串視為目前資料夾;子資料夾之列舉、重新連線驗證與下載 | R-DL-01 | 已做(2026-12-18,尚未發布) | `test/unit-downloadFail.test.mjs` |
 | `WDwdataFtp` 全量模式沿用失敗檔之前次版本 | R-WD-01 | 已做 | 同上 |
 | `WDwdataFtp` 只搬入已處理成功者 | R-WD-02~04 | 已做(成功以本輪結果 `success` 判定,任務狀態更新失敗之項不搬入、下輪重試;取消之輪不搬移;至少一次語意;單項失敗不中止本輪,其餘項照常處理並搬入) | 同上 |
 | opt 轉交與自身檢測 | R-WD-05 | 已做 | 同上 |
@@ -33,9 +34,15 @@
 
 ## 依賴與版本
 
-- `w-ftp ^1.0.92`(1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.93`(本庫用其 `isFileName`、`isPathInside`、`chkFsResult`、`chkPath`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕;`rd.int`、`rd.strict` 與 opt 須為一般物件〔1.9.91〕);`w-dwdata-builder ^1.1.55`(單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
-- 安裝之版本:`wsemi` 1.9.93、`w-ftp` 1.0.92、`w-dwdata-builder` 1.1.55、`w-data-scheduler` 1.0.86(2026-12-02 查 `node_modules`)。
-- 套件 `version` 本輪未動(現為 1.1.62,與已發布者同;第 795 項之破壞性變更由發布流程決定版號)。
+- `w-ftp ^1.0.111`(1.0.111 起錯誤訊息為固定詞彙加 `code`、`ls` 只收非空字串或未給;1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.93`(本庫用其 `isFileName`、`isPathInside`、`chkFsResult`、`chkPath`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕;`rd.int`、`rd.strict` 與 opt 須為一般物件〔1.9.91〕);`w-dwdata-builder ^1.1.55`(單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果;`fdDwCurrent` 只收處理成功之項)。
+- 安裝之版本:`wsemi` 1.9.116、`w-ftp` 1.0.111、`w-dwdata-builder` 1.1.68、`w-data-scheduler` 1.0.99(2026-12-18 查 `node_modules`)。
+- 套件 `version` 由發布流程決定(現為 1.1.78);尚未發布之變更含 w-ftp 1.0.111 之訊息與 `ls` 行為(README〈Breaking changes〉)。
+
+## 最近一次驗證(2026-12-18,第 1356 項:配合 w-ftp 1.0.111 之固定錯誤訊息)
+
+- Windows `npm test`(`mocha --parallel`)264 通過、4 略過(非 Windows 專屬 2、無檔案符號連結權限 1、具名管道 1)、0 失敗;升 w-ftp 後、改測試前為 254 通過、4 略過、2 失敗(斷言伺服器原文之 2 案)。
+- 先紅後綠:`st.fdIni` 為 `''` 之 2 案、`quit` 回覆文字遮罩 1 案。
+- 遮罩站點之指定變異 18 項全殺(各站點拿掉遮罩、只遮憑證、過度遮罩);對本輪改動行之自動單點變異 17 項全殺(首跑 3 項存活:`ls` 對象改為 `undefined`,補子資料夾案後全殺);eslint 0;非 Windows 未實跑。
 
 ## 最近一次驗證(2026-12-02,第 795 項最末輪:`timeToleranceRemove` 即拒;wsemi 1.9.93)
 

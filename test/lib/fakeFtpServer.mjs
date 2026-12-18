@@ -22,6 +22,7 @@ import path from 'path'
  * @param {Integer} [opt.truncateRetrTimes=Infinity] 輸入truncateRetr最多中斷之次數，用盡後該檔即正常提供，預設Infinity(每次皆中斷)
  * @param {Boolean} [opt.failLs=false] 輸入是否令列舉資料夾(STAT資料夾)失敗之布林值，用以模擬ls失敗，預設false
  * @param {String} [opt.failLsText=''] 輸入failLs回覆550時附加之文字字串，用以模擬伺服器於錯誤回覆內帶入帳密等外來文字，預設''
+ * @param {String} [opt.quitText=''] 輸入QUIT回覆221時附加之文字字串，用以模擬伺服器於道別回覆內帶入帳密等外來文字，預設''
  * @param {Array} [opt.virtual=[]] 輸入虛擬檔案陣列，各元素為{ name, content, fail }，列舉根目錄時附加於清單(name原樣回報，可為任意字串，不得含換行)，MLST、SIZE、RETR依名稱回應其內容，fail為true時RETR回覆425；不讀寫實體檔案，預設[]
  * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、關閉伺服器函數close與執行期變更故障設定之函數setFault(物件，鍵同failRetr、failRetrTimes、failLs，未給之鍵不變)
  */
@@ -51,6 +52,7 @@ let fakeFtpServer = async (opt = {}) => {
         truncateRetrTimes: Number.isInteger(opt.truncateRetrTimes) ? opt.truncateRetrTimes : Infinity,
         failLs: opt.failLs === true,
         failLsText: typeof opt.failLsText === 'string' ? opt.failLsText : '',
+        quitText: typeof opt.quitText === 'string' ? opt.quitText : '',
         virtual: Array.isArray(opt.virtual) ? opt.virtual : [],
     }
 
@@ -301,7 +303,7 @@ let fakeFtpServer = async (opt = {}) => {
             })
         }
         else if (cmd === 'QUIT') {
-            socket.write('221 goodbye\r\n')
+            socket.write(`221 goodbye${fault.quitText}\r\n`)
             socket.end()
         }
         else {

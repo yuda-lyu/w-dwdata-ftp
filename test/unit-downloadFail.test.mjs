@@ -10,6 +10,7 @@ import WDwdataFtp from '../src/WDwdataFtp.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fakeSftpServer from './lib/fakeSftpServer.mjs'
 import fakeFtpServer from './lib/fakeFtpServer.mjs'
+import { setPlan, getLsTargets, loadDownloadFiles } from './lib/stubWftp.mjs'
 
 
 //規格(downloadFiles與WDwdataFtp之JSDoc):
@@ -188,7 +189,7 @@ describe('downloadFail', function() {
     }
 
     //dw, 執行downloadFiles並蒐集srLog(濾除逐檔進度)與onTrace事件, 回傳結果與紀錄, onTrace為事件當下同步呼叫之回調(供以事件同步地變更假伺服器之故障設定)
-    let dw = async(env, optDw = {}, onTrace = null) => {
+    let dw = async(env, optDw = {}, onTrace = null, fnDw = downloadFiles) => {
         let seq = []
         let trace = []
         let srLog = {
@@ -209,7 +210,7 @@ describe('downloadFail', function() {
             }
         }
         let r = {}
-        await downloadFiles(env.st, env.fds.fdDwStorageTemp, { srLog, retryInterval, onTrace: onTraceAll, ...optDw })
+        await fnDw(env.st, env.fds.fdDwStorageTemp, { srLog, retryInterval, onTrace: onTraceAll, ...optDw })
             .then((res) => {
                 r.settled = 'resolved'
                 r.res = res
@@ -312,6 +313,68 @@ describe('downloadFail', function() {
                 fs.writeFileSync(`${env.fds.fdSrv}/sub/s1.txt`, 'sub-s1', 'utf8')
                 let r = await dw(env)
                 assert.strict.deepEqual({ settled: r.settled, names: r.names, folder: r.folder, failed: r.failed }, { settled: 'resolved', names, folder: names, failed: [] })
+            }
+            finally {
+                await env.clean()
+            }
+        })
+
+        it(`downloadFiles(${transportation}): st.fdIni為空字串、null或未給時視為目前資料夾, 列舉、重新連線之驗證與下載皆然`, async () => {
+            for (let [tag, fdIni] of [['fde', ''], ['fdn', null], ['fdu', undefined]]) {
+                let env = await setup(`${tag}_${key}`, transportation, { optSrv: prot.faultOnce }) //a2.bin失敗1次, 使重新連線之ls亦走到
+                try {
+                    env.st.fdIni = fdIni
+                    let r = await dw(env)
+
+                    //''由本套件以目前資料夾'.'代之(w-ftp 1.0.111起之ls不接受空字串); null與未給由w-ftp 1.0.111視為'.'(舊版SFTP之ls不接受null)
+                    assert.strict.deepEqual({
+                        tag,
+                        settled: r.settled,
+                        names: r.names,
+                        content: r.settled === 'resolved' ? digestFolder(env.fds.fdDwStorageTemp) : {},
+                        failed: r.failed,
+                        nReconnect: cnt(r.seq, { type: 'info', event: 'ftp.reconnect', msg: 'done' }),
+                    }, {
+                        tag,
+                        settled: 'resolved',
+                        names,
+                        content: digestsOf(contents),
+                        failed: [],
+                        nReconnect: 1,
+                    })
+                }
+                finally {
+                    await env.clean()
+                }
+            }
+        })
+
+        it(`downloadFiles(${transportation}): st.fdIni為子資料夾時列舉、重新連線之驗證與下載皆以該資料夾為對象`, async () => {
+            let downloadFilesStub = await loadDownloadFiles() //plan為空時替身僅記錄w-ftp呼叫, 行為同真w-ftp
+            let env = await setup(`sub_${key}`, transportation, { files: ['a1.txt'], optSrv: prot.faultOnce }) //根目錄只有a1
+            try {
+                fs.mkdirSync(`${env.fds.fdSrv}/sub`)
+                _.each(['a2.bin', 'a3.txt'], (name) => {
+                    fs.writeFileSync(`${env.fds.fdSrv}/sub/${name}`, contents[name], 'utf8')
+                })
+                env.st.fdIni = 'sub'
+                setPlan({})
+                let r = await dw(env, {}, null, downloadFilesStub)
+                assert.strict.deepEqual({
+                    settled: r.settled,
+                    names: r.names,
+                    failed: r.failed,
+                    content: digestFolder(env.fds.fdDwStorageTemp),
+                    nReconnect: cnt(r.seq, { type: 'info', event: 'ftp.reconnect', msg: 'done' }),
+                    lsTargets: getLsTargets(),
+                }, {
+                    settled: 'resolved',
+                    names: ['a2.bin', 'a3.txt'], //根目錄之a1不交出
+                    failed: [],
+                    content: digestsOf(contents, ['a2.bin', 'a3.txt']),
+                    nReconnect: 1,
+                    lsTargets: ['sub', 'sub'], //列舉與重新連線之驗證
+                })
             }
             finally {
                 await env.clean()
@@ -973,79 +1036,261 @@ describe('downloadFail', function() {
         }
     })
 
-    //外來錯誤文字遮罩
-    it('downloadFiles(FTP): 外來錯誤文字(伺服器回覆內含密碼)於srLog、onTrace、failed與reject之訊息皆遮罩, 非帳密之文字原樣保留', async () => {
-        let env = await setup('mk_ftp', 'FTP', { password: pwSecret, optSrv: { failRetr: nameFail, failRetrTimes: Infinity, failRetrText: ` ${pwSecret}` } })
-        let envCtl = await setup('mkc_ftp', 'FTP', { password: pwSecret, optSrv: { failRetr: nameFail, failRetrTimes: Infinity, failRetrText: ` other-text-9` } })
-        try {
+    //外來錯誤文字遮罩(R-DL-11)
+    //w-ftp(1.0.111起)之錯誤訊息為固定詞彙加code, 伺服器回覆文字只在reject錯誤物件之errOrigin(該處之遮罩由w-ftp依其所知之帳密完成), 真後端無法把外來文字帶進本套件之訊息;
+    //故遮罩案以替身後端(lib/stubWftp.mjs, 各操作之錯誤訊息帶指定文字)與替身之本機檔案錯誤驗本套件之遮罩, 真後端案驗訊息格式與code
 
-            //對照組: 伺服器回覆內之非帳密文字原樣出現於failed之訊息(證明下列斷言非空泛: 外來文字確實被帶入)
-            let rc = await dw(envCtl, { retry: 0 })
-            assert.ok(/425 can not open data connection other-text-9/.test(rc.failed[0].msg), `對照組之failed須帶伺服器回覆文字, 實際[${rc.failed[0].msg}]`)
+    //stubCarrier, 以替身後端走過downloadFiles之各診斷與對外輸出(t為替身各操作錯誤訊息所帶之文字), 回傳各輸出之訊息; dumpDiag為全部srLog與onTrace之內容, dumpAll另含回傳與reject之內容
+    let stubCarrier = async(tag, username, password, t) => {
+        let dwStub = await loadDownloadFiles()
 
-            //a2.bin失敗(部分失敗): srLog、onTrace與failed之訊息皆不含密碼
-            let r = await dw(env, { retry: 1 })
-            let dump = JSON.stringify({ seq: r.seq, trace: r.trace, failed: r.failed })
-            assert.ok(dump.indexOf(pwSecret) < 0, '訊息不得含密碼')
-            assert.ok(/425 can not open data connection/.test(r.failed[0].msg), '遮罩後仍須保留錯誤之其餘文字')
-            assert.ok(r.failed[0].msg.indexOf('***') >= 0, '密碼須以***取代')
-
-            //全部失敗(整輪失敗): reject之訊息與failed皆不含密碼
-            let envAll = await setup('mka_ftp', 'FTP', { password: pwSecret, files: [nameFail], optSrv: { failRetr: nameFail, failRetrTimes: Infinity, failRetrText: ` ${pwSecret}` } })
+        //run, 以plan指定替身之錯誤, files為假伺服器上之檔案, hook為onTrace回調
+        let run = async(key, files, optSrv, plan, optDw, hook = null) => {
+            let env = await setup(`${tag}_${key}`, 'FTP', { username, password, files, optSrv })
             try {
-                let ra = await dw(envAll, { retry: 0 })
-                assert.ok(ra.settled === 'rejected')
-                let dumpAll = JSON.stringify({ seq: ra.seq, msg: ra.msg, failed: ra.err.failed })
-                assert.ok(dumpAll.indexOf(pwSecret) < 0, '整輪失敗之訊息不得含密碼')
-                assert.ok(/^all 1 files failed to download: 425 can not open data connection/.test(ra.msg))
+                setPlan(plan)
+                return await dw(env, optDw, hook === null ? null : (e) => hook(e, env), dwStub)
             }
             finally {
-                await envAll.clean()
+                setPlan()
+                await env.clean()
             }
+        }
+        let ofSeq = (r, cond) => r.seq.filter((v) => v.type === 'error' && cond(v)).map((v) => v.msg)
+        let ofTrace = (r, type, cond = () => true) => r.trace.filter((e) => e.type === type && cond(e)).map((e) => e.msg)
 
-            //ls失敗(外來錯誤物件原樣往上拋): reject之錯誤經遮罩
-            let envLs = await setup('mkl_ftp', 'FTP', { password: pwSecret, optSrv: { failLs: true, failLsText: ` ${pwSecret}` } })
-            try {
-                let rl = await dw(envLs)
-                assert.ok(rl.settled === 'rejected')
-                let dumpLs = JSON.stringify({ seq: rl.seq, msg: rl.msg, err: String(rl.err), stack: String(rl.err.stack) })
-                assert.ok(dumpLs.indexOf(pwSecret) < 0, 'ls失敗之訊息不得含密碼')
-                assert.ok(/550 permission denied/.test(rl.msg), '遮罩後仍須保留錯誤之其餘文字')
+        //r1, 部分失敗(a2.bin重試用盡): 各次嘗試、重新連線前quit、放棄、最後quit之srLog, onTrace之fail與giveup, failed之msg
+        let r1 = await run('part', names, kpProt.FTP.faultAlways, { download: t, quit: t }, { retry: 1 })
+
+        //r2, 全部失敗(整輪失敗): syncFiles與core之srLog, reject之訊息與failed
+        let r2 = await run('all', [nameFail], kpProt.FTP.faultAlways, { download: t }, { retry: 0 })
+
+        //r3, ls失敗(外來錯誤物件原樣往上拋): syncFiles與core之srLog, reject之訊息、字串化、stack與errOrigin
+        let r3 = await run('ls', names, kpProt.FTP.faultLs, { ls: t }, {})
+
+        //r4, 下載失敗後重新連線亦失敗: reconnect之srLog與onTrace, reject之訊息
+        let r4 = await run('rc', names, kpProt.FTP.faultAlways, { download: t, ls: t }, { retry: 1 }, (e, env) => {
+            if (e.type === 'fail') {
+                env.srv.setFault(kpProt.FTP.faultLs)
             }
-            finally {
-                await envLs.clean()
-            }
+        })
+
+        let rs = [r1, r2, r3, r4]
+        return {
+            attempt: ofSeq(r1, (v) => v.event === 'ftp.download' && v.attempt !== undefined),
+            quitReconnect: ofSeq(r1, (v) => v.event === 'ftp.reconnect'),
+            giveup: ofSeq(r1, (v) => v.event === 'ftp.download' && v.attempts !== undefined),
+            quitFinal: ofSeq(r1, (v) => v.event === 'ftp.quit'),
+            traceFail: ofTrace(r1, 'fail'),
+            traceGiveup: ofTrace(r1, 'giveup'),
+            failed: _.map(r1.failed, 'msg'),
+            allSync: ofSeq(r2, (v) => v.event === 'syncFiles'),
+            allCore: ofSeq(r2, (v) => v.event === 'core'),
+            allReject: r2.msg,
+            allFailed: _.map(_.get(r2, 'err.failed'), 'msg'),
+            lsSync: ofSeq(r3, (v) => v.event === 'syncFiles'),
+            lsCore: ofSeq(r3, (v) => v.event === 'core'),
+            lsReject: r3.msg,
+            lsString: String(r3.err),
+            lsStack: String(_.get(r3, 'err.stack')).split('\n')[0],
+            lsOrigin: _.get(r3, 'err.errOrigin.message'),
+            reconnect: ofSeq(r4, (v) => v.event === 'ftp.reconnect' && v.attempt !== undefined),
+            traceReconnect: ofTrace(r4, 'reconnect', (e) => !e.ok),
+            rcReject: r4.msg,
+            dumpDiag: JSON.stringify(rs.map((r) => ({ seq: r.seq, trace: r.trace }))),
+            dumpAll: JSON.stringify(rs.map((r) => ({ seq: r.seq, trace: r.trace, res: r.res, failed: _.get(r, 'err.failed'), msg: r.msg, str: String(r.err), stack: _.get(r, 'err.stack'), origin: _.get(r, 'err.errOrigin.message') }))),
         }
-        finally {
-            await env.clean()
-            await envCtl.clean()
+    }
+
+    //expectCarrier, 替身錯誤訊息於各輸出之預期: d為診斷輸出(srLog、onTrace)內之文字, o為對外(failed與reject)內之文字
+    let expectCarrier = (d, o) => {
+        return {
+            attempt: [d, d],
+            quitReconnect: [`quit: ${d}`, `quit: ${d}`],
+            giveup: [`give up: ${d}`],
+            quitFinal: [d],
+            traceFail: [d, d],
+            traceGiveup: [d],
+            failed: [o],
+            allSync: [`all 1 files failed to download: ${d}`],
+            allCore: [`all 1 files failed to download: ${d}`],
+            allReject: `all 1 files failed to download: ${o}`,
+            allFailed: [o],
+            lsSync: [d],
+            lsCore: [d],
+            lsReject: o,
+            lsString: `Error: ${o}`,
+            lsStack: `Error: ${o}`,
+            lsOrigin: `origin: ${o}`,
+            reconnect: [d, d],
+            traceReconnect: [d, d],
+            rcReject: o,
         }
+    }
+
+    it('downloadFiles(FTP): 外來錯誤訊息內含密碼時於srLog、onTrace、failed與reject皆遮罩, 非帳密之文字原樣出現於各輸出(替身後端)', async () => {
+        let tc = 'backend error with other-text-9'
+        let tm = 'backend error with ***'
+
+        //對照組: 同一替身與流程, 文字非帳密時原樣出現於每一個輸出(各輸出確實帶有外來文字, 下方遮罩斷言非空泛)
+        let rc = await stubCarrier('mkc', 'u1', pwSecret, tc)
+        assert.strict.deepEqual(_.omit(rc, 'dumpDiag', 'dumpAll'), expectCarrier(tc, tc))
+
+        //R-DL-11: 密碼於srLog、onTrace、failed與reject皆以***取代
+        let r = await stubCarrier('mk', 'u1', pwSecret, `backend error with ${pwSecret}`)
+        assert.strict.deepEqual(_.omit(r, 'dumpDiag', 'dumpAll'), expectCarrier(tm, tm))
+        assert.ok(r.dumpAll.indexOf(pwSecret) < 0, '任何輸出皆不得含密碼')
     })
 
-    it('downloadFiles(FTP): 外來錯誤文字內之單獨帳號於診斷輸出(srLog、onTrace之fail與放棄該檔之紀錄)皆遮罩', async () => {
+    it('downloadFiles(FTP): 外來錯誤訊息內之單獨帳號於診斷輸出(srLog、onTrace)遮罩, 對外之failed與reject只遮憑證而帳號保留(替身後端)', async () => {
         let usr = 'user-secret-9'
-        let env = await setup('mku_ftp', 'FTP', { username: usr, optSrv: { failRetr: nameFail, failRetrTimes: Infinity, failRetrText: ` ${usr}` } })
+        let tc = 'backend error with other-text-9'
+        let t = `backend error with ${usr}`
+
+        //對照組: 文字非帳號時原樣出現於每一個輸出
+        let rc = await stubCarrier('mkuc', usr, 'p1', tc)
+        assert.strict.deepEqual(_.omit(rc, 'dumpDiag', 'dumpAll'), expectCarrier(tc, tc))
+
+        //R-DL-11: 診斷輸出遮單獨帳號, 對外之訊息只遮憑證
+        let r = await stubCarrier('mku', usr, 'p1', t)
+        assert.strict.deepEqual(_.omit(r, 'dumpDiag', 'dumpAll'), expectCarrier('backend error with ***', t))
+        assert.ok(r.dumpDiag.indexOf(usr) < 0, '診斷輸出不得含帳號')
+    })
+
+    it('downloadFiles(FTP): w-ftp之錯誤訊息為固定詞彙(伺服器回覆文字只在errOrigin), srLog、onTrace、failed與reject帶該訊息, ls失敗之reject帶code', async () => {
+        let t = 'server-text-7'
+        let msgDl = 'ftpDownload: transfer failed (425), fpLocal is not changed'
+        let fault = { failRetr: nameFail, failRetrTimes: Infinity, failRetrText: ` ${t}` }
+        let env = await setup('wm_dl', 'FTP', { optSrv: fault })
+        let envAll = await setup('wm_all', 'FTP', { files: [nameFail], optSrv: fault })
+        let envLs = await setup('wm_ls', 'FTP', { optSrv: { failLs: true, failLsText: ` ${t}` } })
         try {
-            let r = await dw(env, { retry: 1 })
-            let giveSeq = r.seq.filter((v) => v.type === 'error' && v.event === 'ftp.download' && v.attempts !== undefined)
-            let giveTrace = r.trace.filter((e) => e.type === 'giveup')
+            let r = await dw(env, { retry: 0 })
+            let ra = await dw(envAll, { retry: 0 })
+            let rl = await dw(envLs)
+            let ofSeq = (r, event) => r.seq.filter((v) => v.type === 'error' && v.event === event).map((v) => v.msg)
             assert.strict.deepEqual({
-                nFail: cnt(r.seq, { type: 'error', event: 'ftp.download', name: nameFail }),
-                nGiveSeq: giveSeq.length,
-                nGiveTrace: giveTrace.length,
-                leak: JSON.stringify({ seq: r.seq, trace: r.trace }).indexOf(usr) >= 0,
-                kept: /give up: 425 can not open data connection/.test(giveSeq[0].msg) && /^425 can not open data connection/.test(giveTrace[0].msg),
+                srLogDl: ofSeq(r, 'ftp.download'),
+                srLogAll: [...ofSeq(ra, 'syncFiles'), ...ofSeq(ra, 'core')],
+                srLogLs: [...ofSeq(rl, 'syncFiles'), ...ofSeq(rl, 'core')],
+                failed: _.map(r.failed, 'msg'),
+                traceFail: _.map(_.filter(r.trace, { type: 'fail' }), 'msg'),
+                all: ra.msg,
+                ls: rl.msg,
+                code: _.get(rl, 'err.code'),
+                textInMsgs: JSON.stringify([r, ra, rl].map((v) => ({ seq: v.seq, trace: v.trace, failed: v.failed, msg: v.msg }))).indexOf(t) >= 0,
+                textInOrigin: String(_.get(rl, 'err.errOrigin.message')).indexOf(t) >= 0,
             }, {
-                nFail: 3, //嘗試2次之失敗紀錄與放棄紀錄各自1筆
-                nGiveSeq: 1,
-                nGiveTrace: 1,
-                leak: false,
-                kept: true,
+                srLogDl: [msgDl, `give up: ${msgDl}`], //retry為0: 第1次失敗與放棄
+                srLogAll: [`all 1 files failed to download: ${msgDl}`, `all 1 files failed to download: ${msgDl}`],
+                srLogLs: ['ftpLs: the server request failed (550)', 'ftpLs: the server request failed (550)'],
+                failed: [msgDl],
+                traceFail: [msgDl],
+                all: `all 1 files failed to download: ${msgDl}`,
+                ls: 'ftpLs: the server request failed (550)',
+                code: 550,
+                textInMsgs: false,
+                textInOrigin: true,
             })
         }
         finally {
             await env.clean()
+            await envAll.clean()
+            await envLs.clean()
         }
+    })
+
+    it('downloadFiles(FTP): 結束時quit之伺服器回覆文字於srLog遮帳密與單獨帳號, 非帳密之文字原樣出現', async () => {
+        let usr = 'user-secret-9'
+        let run = async(tag, t) => {
+            let env = await setup(tag, 'FTP', { username: usr, password: pwSecret, optSrv: { quitText: ` ${t}` } })
+            try {
+                let r = await dw(env)
+                return r.seq.filter((v) => v.event === 'ftp.quit').map((v) => _.get(v, 'result.text'))
+            }
+            finally {
+                await env.clean()
+            }
+        }
+
+        //對照組: 文字非帳密時原樣出現(回覆文字確實進到srLog)
+        assert.strict.deepEqual(await run('qt_ctl', 'other-text-9'), ['221 goodbye other-text-9'])
+
+        //R-DL-11
+        assert.strict.deepEqual(await run('qt_sec', `${usr} ${pwSecret}`), ['221 goodbye *** ***'])
+    })
+
+    //mockFsThrow, 令fs[name]於cond(args)成立時拋出訊息為t之無code錯誤(wsemi之檔案函數對無code之錯誤原樣往上拋), 最多times次; 呼叫端須restore
+    let mockFsThrow = (name, cond, t, times = Infinity) => {
+        let ori = fs[name]
+        let hit = 0
+        let m = mock.method(fs, name, function(...args) {
+            if (hit < times && cond(args)) {
+                hit++
+                throw new Error(t)
+            }
+            return ori.apply(this, args)
+        })
+        return { restore: () => m.mock.restore() }
+    }
+
+    it('downloadFiles(FTP): 本機檔案錯誤之文字於getVfps與清空暫存資料夾之srLog遮帳密與單獨帳號, reject之訊息只遮憑證(替身fs)', async () => {
+        let usr = 'user-secret-9'
+
+        //run, 下載完成後令對fdDwStorageTemp之readdirSync拋錯2次(收檔之列舉、整輪失敗之清空)
+        let run = async(tag, t) => {
+            let env = await setup(tag, 'FTP', { username: usr, password: pwSecret })
+            let fd = path.resolve(env.fds.fdDwStorageTemp)
+            let isOn = false
+            let m = mockFsThrow('readdirSync', (args) => isOn && typeof args[0] === 'string' && path.resolve(args[0]) === fd, t, 2)
+            try {
+                let r = await dw(env, {}, (e) => {
+                    if (e.type === 'done' && e.name === 'a3.txt') {
+                        isOn = true
+                    }
+                })
+                let ofSeq = (event) => r.seq.filter((v) => v.type === 'error' && v.event === event).map((v) => v.msg)
+                return { getVfps: ofSeq('getVfps'), cleanTemp: ofSeq('cleanTemp'), reject: r.msg }
+            }
+            finally {
+                m.restore()
+                await env.clean()
+            }
+        }
+
+        //對照組: 文字非帳密時原樣出現於各輸出
+        let tc = 'local fs error of other-text-9'
+        assert.strict.deepEqual(await run('lfc_ftp', tc), { getVfps: [tc], cleanTemp: [tc], reject: tc })
+
+        //R-DL-11
+        let tm = 'local fs error of *** ***'
+        assert.strict.deepEqual(await run('lf_ftp', `local fs error of ${usr} ${pwSecret}`), { getVfps: [tm], cleanTemp: [tm], reject: `local fs error of ${usr} ***` })
+    })
+
+    it('WDwdataFtp(FTP): 搬移檔案階段之本機檔案錯誤文字於srLog遮帳密與單獨帳號(替身fs)', async () => {
+        let usr = 'user-secret-9'
+
+        //run, 令fsSyncFolder對來源fdDwStorageTemp之statSync拋錯
+        let run = async(tag, t) => {
+            let env = await setup(tag, 'FTP', { username: usr, password: pwSecret })
+            let fd = path.resolve(env.fds.fdDwStorageTemp)
+            let m = mockFsThrow('statSync', (args) => typeof args[0] === 'string' && path.resolve(args[0]) === fd && args[1]?.bigint === true, t)
+            try {
+                let r = await runRound(env)
+                return _.map(_.filter(r.msError, { event: 'move-files-to-storage' }), 'msg')
+            }
+            finally {
+                m.restore()
+                await env.clean()
+            }
+        }
+
+        //對照組: 文字非帳密時原樣出現
+        let tc = 'local fs error of other-text-9'
+        assert.strict.deepEqual(await run('mvc_ftp', tc), [`Error: ${tc}`])
+
+        //R-WD-05
+        assert.strict.deepEqual(await run('mv_ftp', `local fs error of ${usr} ${pwSecret}`), ['Error: local fs error of *** ***'])
     })
 
     //runRound, 以WDwdataFtp執行一輪, 回傳change事件(濾除執行時間欄位)、srLog收到之info、warn與error紀錄, 及end事件監聽函數收到之本輪結果
