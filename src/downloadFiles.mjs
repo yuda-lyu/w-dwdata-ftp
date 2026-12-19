@@ -13,7 +13,6 @@ import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import maskDiagErr from 'wsemi/src/maskDiagErr.mjs'
-import maskDiagCopy from 'wsemi/src/maskDiagCopy.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
@@ -464,8 +463,8 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) 
                 await ftp.quit()
                     .then((r) => {
                         // console.log('ftp.quit', r)
-                        //r為w-ftp回傳之值, FTP為伺服器之回覆({ code, text, ... }), 回覆文字為外來文字, 遮帳密與單獨帳號後才記錄
-                        srLogInfo({ event: 'ftp.quit', result: maskDiagCopy(r, secrets), msg: 'done' })
+                        //r為w-ftp回傳之固定值'ok'(FTP與SFTP同, w-ftp 1.0.113起), 不含伺服器回覆文字
+                        srLogInfo({ event: 'ftp.quit', result: r, msg: 'done' })
                     })
                     .catch((err) => {
                         // console.log(err)

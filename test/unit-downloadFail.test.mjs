@@ -1200,24 +1200,25 @@ describe('downloadFail', function() {
         }
     })
 
-    it('downloadFiles(FTP): 結束時quit之伺服器回覆文字於srLog遮帳密與單獨帳號, 非帳密之文字原樣出現', async () => {
+    it('downloadFiles(FTP): 結束時quit於srLog之result固定為ok, 伺服器回覆文字(帶帳密或一般文字)不出現於srLog', async () => {
         let usr = 'user-secret-9'
         let run = async(tag, t) => {
             let env = await setup(tag, 'FTP', { username: usr, password: pwSecret, optSrv: { quitText: ` ${t}` } })
             try {
                 let r = await dw(env)
-                return r.seq.filter((v) => v.event === 'ftp.quit').map((v) => _.get(v, 'result.text'))
+                return {
+                    result: r.seq.filter((v) => v.event === 'ftp.quit').map((v) => _.get(v, 'result')),
+                    replyInLog: JSON.stringify(r.seq).indexOf('goodbye') >= 0,
+                }
             }
             finally {
                 await env.clean()
             }
         }
 
-        //對照組: 文字非帳密時原樣出現(回覆文字確實進到srLog)
-        assert.strict.deepEqual(await run('qt_ctl', 'other-text-9'), ['221 goodbye other-text-9'])
-
-        //R-DL-11
-        assert.strict.deepEqual(await run('qt_sec', `${usr} ${pwSecret}`), ['221 goodbye *** ***'])
+        //R-DL-11: w-ftp 1.0.113起quit成功回傳固定值'ok', 不含伺服器回覆(假伺服器之221回覆為'221 goodbye <t>')
+        assert.strict.deepEqual(await run('qt_ctl', 'other-text-9'), { result: ['ok'], replyInLog: false })
+        assert.strict.deepEqual(await run('qt_sec', `${usr} ${pwSecret}`), { result: ['ok'], replyInLog: false })
     })
 
     //mockFsThrow, 令fs[name]於cond(args)成立時拋出訊息為t之無code錯誤(wsemi之檔案函數對無code之錯誤原樣往上拋), 最多times次; 呼叫端須restore
