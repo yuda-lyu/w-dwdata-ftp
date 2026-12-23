@@ -1,4 +1,3 @@
-import path from 'path'
 import get from 'lodash-es/get.js'
 import filter from 'lodash-es/filter.js'
 import map from 'lodash-es/map.js'
@@ -23,6 +22,7 @@ import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
 import readDownloadTemp from './readDownloadTemp.mjs'
+import chkFolderPlace from './chkFolderPlace.mjs'
 
 
 /**
@@ -55,7 +55,7 @@ import readDownloadTemp from './readDownloadTemp.mjs'
  * @param {String} [st.username=''] 輸入帳號字串，預設''
  * @param {String} [st.password=''] 輸入密碼字串，預設''
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾
- * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果)，否則reject且不下載；屬寫入目標，給了而無效(非原始字串、空字串、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給
+ * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給
  * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設，預設{}
  * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null；紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響下載(不等待其完成)，並於console輸出固定訊息'srLog.info failed'或'srLog.error failed'(不含原錯誤)
@@ -112,7 +112,8 @@ let downloadFiles = async(st, fdDwStorageTemp, opt = {}) => {
 
 //downloadFilesCore, downloadFiles之本體, 供WDwdataFtp使用: 另回傳namesRejected(名稱被拒之伺服器回報名稱), 只可與本機既有檔名比對, 不可用以組路徑, 亦不對外交出
 //useShowLog, 紀錄函數失敗時是否於console輸出固定訊息, WDwdataFtp轉入其opt.useShowLog; downloadFiles無此設定故一律輸出
-let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) => {
+//rTempRead, WDwdataFtp建構時已讀取並檢測通過之st.fdDownloadTemp(readDownloadTemp之回傳), 給了即沿用而不再重讀st(所用即所檢測); downloadFiles未給(null)
+let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, rTempRead = null) => {
     let errTemp = null
     let isFail = false
 
@@ -161,17 +162,17 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true) 
     if (msgOut !== '') {
         throw new Error(msgOut)
     }
-    let rTemp = readDownloadTemp(st)
+    let rTemp = rTempRead !== null ? rTempRead : readDownloadTemp(st)
     if (rTemp.msg !== '') {
         throw new Error(rTemp.msg)
     }
 
-    //st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果; 必須參數之非預期輸入報錯, 訊息不回顯值
+    //st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果, 且下載前之清空會刪掉進行中之檔;
+    //依實際位置判定(跟進junction與符號連結、8.3短名, 單一實作chkFolderPlace), 任一實際位置無從判定亦拒絕; 必須參數之非預期輸入報錯, 訊息不回顯值
     let fdDownloadTemp = rTemp.fd
-    let fdTempOut = path.resolve(fdDwStorageTemp)
-    let fdTempDl = path.resolve(fdDownloadTemp)
-    if (path.relative(fdTempOut, fdTempDl) === '' || chkServerName.isStrictInside(fdTempOut, fdTempDl)) { //同一資料夾, 或嚴格位於其內
-        throw new Error(`invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp`)
+    let msgTemp = chkFolderPlace.chkDownloadTemp(fdDownloadTemp, fdDwStorageTemp)
+    if (msgTemp !== '') {
+        throw new Error(msgTemp)
     }
 
     //namesRejected, 名稱被拒之伺服器回報名稱

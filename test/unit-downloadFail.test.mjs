@@ -1271,13 +1271,18 @@ describe('downloadFail', function() {
     it('WDwdataFtp(FTP): 搬移檔案階段之本機檔案錯誤文字於srLog遮帳密與單獨帳號(替身fs)', async () => {
         let usr = 'user-secret-9'
 
-        //run, 令fsSyncFolder對來源fdDwStorageTemp之statSync拋錯
+        //run, 令fsSyncFolder對來源fdDwStorageTemp之statSync拋錯; 故障於搬移階段開始時才啟用(建構時檢查各工作資料夾之關係亦取其statSync, 不在本案範圍)
         let run = async(tag, t) => {
             let env = await setup(tag, 'FTP', { username: usr, password: pwSecret })
             let fd = path.resolve(env.fds.fdDwStorageTemp)
-            let m = mockFsThrow('statSync', (args) => typeof args[0] === 'string' && path.resolve(args[0]) === fd && args[1]?.bigint === true, t)
+            let isOn = false
+            let m = mockFsThrow('statSync', (args) => isOn && typeof args[0] === 'string' && path.resolve(args[0]) === fd && args[1]?.bigint === true, t)
             try {
-                let r = await runRound(env)
+                let r = await runRound(env, {}, (v) => {
+                    if (v.event === 'move-files-to-storage' && v.msg === 'start...') {
+                        isOn = true
+                    }
+                })
                 return _.map(_.filter(r.msError, { event: 'move-files-to-storage' }), 'msg')
             }
             finally {

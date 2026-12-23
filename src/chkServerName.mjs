@@ -18,8 +18,8 @@ let msgName = `invalid name from the server: must be a file name that can be sav
 let msgCase = `invalid names from the server: must not differ only in letter case`
 
 
-//isStrictInside, fp是否嚴格位於fdBase之內(不含fdBase本身): 判定交wsemi之isPathInside; 其對含NUL字元之路徑一律回false,
-//而本套件此處只看路徑字串之包含關係(含NUL之資料夾由其後之檔案操作回報失敗; 下載暫存區之檢查不得因含NUL而放行), 故NUL先以U+FFFD代之
+//isStrictInside, fp是否嚴格位於fdBase之內(不含fdBase本身): 判定交wsemi之isPathInside(只比路徑文字, 依實際位置之判定見chkFolderPlace); 其對含NUL字元之路徑一律回false,
+//而本函數只回答路徑字串之包含關係, 故NUL先以U+FFFD代之(本套件之呼叫端於此之前已拒絕含NUL之名稱與資料夾)
 let isStrictInside = (fdBase, fp, pm = path) => {
     let sub = (s) => s.split('\u{0000}').join('\u{FFFD}')
     return isPathInside(sub(fdBase), sub(fp), { path: pm })

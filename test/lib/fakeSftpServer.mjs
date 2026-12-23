@@ -256,8 +256,12 @@ let fakeSftpServer = async(opt = {}) => {
 
     }
 
+    //nConnections, 已接受之連線數, 供「拒絕後未連線」之驗證
+    let nConnections = 0
+
     //srv
     let srv = new Server({ hostKeys: [kp.private] }, (client) => {
+        nConnections += 1
         client.on('authentication', (ctx) => {
             if (fault.denyAuth) {
                 ctx.reject() //模擬連線失敗
@@ -324,6 +328,7 @@ let fakeSftpServer = async(opt = {}) => {
         port: srv.address().port,
         close,
         setFault,
+        getConnections: () => nConnections,
     }
 }
 
