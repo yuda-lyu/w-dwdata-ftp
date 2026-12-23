@@ -45,6 +45,32 @@ describe('nameIdentity', function() {
         return m
     }
 
+    //mockRename, 令fs.renameSync於來源恰為fpFrom('from')或目標恰為fpTo('to')時拋出代碼code之錯誤, 其餘委託原函數; segs為須失敗之段, times為各段之拋錯次數上限
+    //比對區分大小寫(僅大小寫不同之兩名於此為不同段); 以單一替身涵蓋兩段, 避免對同一方法疊加替身時之還原順序問題
+    let mockRename = (fpFrom, fpTo, segs, code, times = Infinity) => {
+        let ori = fs.renameSync
+        let hits = { from: 0, to: 0 }
+        let m = mock.method(fs, 'renameSync', function(...args) {
+            let seg = ''
+            if (path.resolve(String(args[0])) === path.resolve(fpFrom)) {
+                seg = 'from'
+            }
+            else if (path.resolve(String(args[1])) === path.resolve(fpTo)) {
+                seg = 'to'
+            }
+            if (segs.includes(seg) && hits[seg] < times) {
+                hits[seg]++
+                let err = new Error(`${code}: mock failure, rename '${args[0]}' -> '${args[1]}'`)
+                err.code = code
+                throw err
+            }
+            return ori.apply(this, args)
+        })
+        let r = { restore: () => m.mock.restore(), hits }
+        mocks.push(r)
+        return r
+    }
+
     //virtualOf
     let virtualOf = (name, content, o = {}) => {
         return { name, content, ...o }
@@ -235,18 +261,92 @@ describe('nameIdentity', function() {
         let opt = { useExpandOnOldFiles: true }
         await run(env, opt)
         env.setFiles([['data.txt', 'v2']])
-        let m = mockFail('renameSync', `${env.fds.fdDwStorageTemp}/data.txt`, 'EBUSY')
 
-        let r2 = await run(env, opt)
-        assert.ok(m.hit() >= 1, '替身須實際被呼叫')
-        assert.deepStrictEqual(r2.res, resOf({ msgCancel: 'error at proc-callfun-download' }))
-        assert.deepStrictEqual(r2.evs, [{ event: 'proc-callfun-download', msg: 'can not rename the downloaded file to the local name' }])
-        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1']])
+        //兩段改名(來源名至暫名、暫名至本機既有檔名)各自持續失敗, 皆不得動到fdDwStorage
+        for (let seg of ['from', 'to']) {
+            let m = mockRename(`${env.fds.fdDwStorageTemp}/data.txt`, `${env.fds.fdDwStorageTemp}/Data.txt`, [seg], 'EBUSY')
+            let r2 = await run(env, opt)
+            m.restore()
+            assert.ok(m.hits[seg] >= 2, `替身(${seg})須實際被呼叫且已重試(實際${m.hits[seg]}次)`)
+            assert.deepStrictEqual(r2.res, resOf({ msgCancel: 'error at proc-callfun-download' }), seg)
+            assert.deepStrictEqual(r2.evs, [{ event: 'proc-callfun-download', msg: 'can not rename the downloaded file to the local name' }], seg)
+            assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1']], seg)
+        }
 
-        m.restore()
         let r3 = await run(env, opt)
         assert.deepStrictEqual(sortRes(r3.res), resOf({ modify: ['Data.txt'] }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v2']])
+    })
+
+    //規格(R-WD-07): 剛下載之檔被防毒、同步軟體短暫占用時, 改名須重試, 不因一次占用取消整輪
+    it('WDwdataFtp(增量模式): 新下載檔改用本機既有檔名時, 兩段改名各遇一次占用類錯誤(EBUSY、EPERM、EACCES)皆重試而成功, 不留暫名檔(Windows)', async function() {
+        if (!isWin) {
+            this.skip()
+        }
+        let outs = []
+        let codes = ['EBUSY', 'EPERM', 'EACCES']
+        for (let code of codes) {
+            let env = await start(`incRenameRetry_${code}`, { files: [['Data.txt', 'v1'], ['b.txt', 'b-v1']] })
+            let opt = { useExpandOnOldFiles: true }
+            await run(env, opt)
+            env.setFiles([['data.txt', 'v2'], ['b.txt', 'b-v1']])
+            let m = mockRename(`${env.fds.fdDwStorageTemp}/data.txt`, `${env.fds.fdDwStorageTemp}/Data.txt`, ['from', 'to'], code, 1)
+            let tempNames = null
+            let r = await run(env, opt, (v) => {
+                if (v.event === 'move-files-to-storage' && v.msg === 'start...') {
+                    tempNames = fs.readdirSync(env.fds.fdDwStorageTemp).sort()
+                }
+            })
+            m.restore()
+            outs.push({ code, hits: m.hits, res: sortRes(r.res), errors: r.errors, tempNames, storage: readFiles(env.fds.fdDwStorage) })
+        }
+        assert.deepStrictEqual(outs, codes.map((code) => ({
+            code,
+            hits: { from: 1, to: 1 },
+            res: resOf({ modify: ['Data.txt'] }),
+            errors: [],
+            tempNames: ['Data.txt', 'b.txt'],
+            storage: [['Data.txt', 'v2'], ['b.txt', 'b-v1']],
+        })))
+    })
+
+    //規格(R-WD-07): 第2段改名須取代既存之目標檔——伺服器同時列出長名檔與其8.3短名之檔, 而fdDwStorage內兩名皆指向同一長名檔時, 短名之下載檔須改用已被長名下載檔占用之名稱, 不取代則每輪皆取消
+    //兩檔併為同一本機檔後取何者之內容屬8.3短名之既知限制(README), 不釘住, 只斷言為本輪下載之一
+    it('WDwdataFtp(增量模式): 伺服器同時列出長名檔與其8.3短名之檔, 改用本機既有檔名之目標已有另一下載檔時仍改名成功, 該輪不取消(Windows; 測試所在磁碟未產生8.3短名時略過)', async function() {
+        if (!isWin) {
+            this.skip()
+        }
+        let nameLong = 'LongFileName.txt'
+        let nameShort = 'LONGFI~1.TXT'
+        let env = await start('incShort83', { files: [[nameLong, 'v1'], ['b.txt', 'b-v1']] })
+        let opt = { useExpandOnOldFiles: true }
+        await run(env, opt)
+        let fpShort = `${env.fds.fdDwStorage}/${nameShort}`
+        if (!fs.existsSync(fpShort) || path.basename(fs.realpathSync.native(fpShort)) !== nameLong) {
+            this.skip() //該磁碟未產生8.3短名, 兩名不指向同一檔
+        }
+
+        //短名列於長名之前: 短名先下載, 於暫存夾為獨立之檔, 其後長名另成一檔
+        env.setFiles([['b.txt', 'b-v1']])
+        env.srv.setFault({ virtual: [virtualOf(nameShort, 's-v2'), virtualOf(nameLong, 'l-v2')] })
+        let tempNames = null
+        let r2 = await run(env, {
+            ...opt,
+            onTrace: (e) => {
+                if (e.type === 'done') {
+                    tempNames = fs.readdirSync(env.fds.fdDwStorageTemp).sort() //最後一次為全部下載完成而尚未改名時
+                }
+            },
+        })
+        assert.deepStrictEqual(tempNames, [nameShort, nameLong, 'b.txt'], '前提: 改名前兩檔須並存於fdDwStorageTemp')
+        assert.deepStrictEqual(r2.evs, [])
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: [nameLong] }))
+        let storage = readFiles(env.fds.fdDwStorage)
+        assert.deepStrictEqual(storage.map(([rel]) => rel), [nameLong, 'b.txt'])
+        assert.ok(['s-v2', 'l-v2'].includes(storage[0][1]), `內容須為本輪下載之一(實際${storage[0][1]})`)
+
+        let r3 = await run(env, opt)
+        assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference' }))
     })
 
     it('WDwdataFtp(全量模式): 刪除舊名失敗而暫存夾內僅大小寫不同之新檔移除失敗時, 記錄錯誤且不同步fdDwStorage(Windows)', async function() {

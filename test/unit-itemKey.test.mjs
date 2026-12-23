@@ -10,6 +10,7 @@ import { setup, run, resOf, sortRes, readFiles } from './lib/wdEnv.mjs'
 //1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號、< > " | ? *與控制字元), 且組出之路徑嚴格位於該資料夾內
 //2. 不合者: 預設funRemove、funAdd、funModify拋固定訊息(不回顯主鍵值)使該項列failed, 其他項照常處理; 比對索引不寫其檔; 資料夾外與結果夾內其他項目不變
 //3. 儲存與暫存資料夾之既有檔(沿用、搬移、還原)照原名操作, 惟不得跳出該資料夾; 非Windows含反斜線之舊檔名亦可
+//4. 2之例外: 主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者, 於比對階段取消該輪(w-data-scheduler之行為), 不列入failed
 //沙盒: 各資料夾皆在<沙盒>/l1/之下至少3層, 主鍵值上溯1層仍在沙盒內
 describe('itemKey', function() {
 
@@ -130,6 +131,48 @@ describe('itemKey', function() {
         })
 
     }
+
+    //funDwOf, 自給之下載函數: 以各主鍵值之字串為檔名寫入暫存檔與hash檔(僅限writeIds所列), 回傳ids之清單
+    let funDwOf = (env, ids, writeIds) => {
+        return async() => {
+            for (let id of writeIds) {
+                fs.writeFileSync(`${env.fds.fdDwStorageTemp}/${id}`, `new|${id}`, 'utf8')
+                fs.writeFileSync(`${env.fds.fdDwAttime}/${id}.json`, JSON.stringify({ id, hash: 'new' }), 'utf8')
+            }
+            return ids.map((id) => ({ id, hash: 'new' }))
+        }
+    }
+
+    it('主鍵值不是非空字串或有限數字(空字串、null、undefined、NaN)者, 不論在下載清單或既有清單, 於比對階段取消該輪且不列入failed, 同輪其他項亦不處理, 不寫不刪任何檔', async () => {
+        let env = await start('cancel')
+        let before = filesUnder(env)
+        let outs = []
+        let wants = []
+        for (let [name, id] of [['空字串', ''], ['null', null], ['undefined', undefined], ['NaN', NaN]]) {
+            for (let side of ['下載清單', '既有清單']) {
+                let isDw = side === '下載清單'
+                let r = await run(env, {
+                    funDownload: funDwOf(env, isDw ? [id, 'ok.txt'] : ['ok.txt'], ['ok.txt']),
+                    funGetCurrent: async() => (isDw ? [] : [{ id, hash: 'old' }]),
+                })
+                outs.push({ name, side, res: r.res, events: r.evs.map((v) => v.event), files: filesUnder(env) })
+                wants.push({ name, side, res: resOf({ msgCancel: 'error at proc-compare' }), events: ['proc-compare'], files: before })
+            }
+        }
+        assert.deepStrictEqual(outs, wants)
+        checkSentinels(env)
+    })
+
+    it('主鍵值為有限數字(0、1.5)者不取消該輪, 以其字串為檔名照常處理', async () => {
+        let env = await start('number')
+        let r = await run(env, {
+            funDownload: funDwOf(env, [0, 1.5], [0, 1.5]),
+            funGetCurrent: async() => [],
+        })
+        assert.deepStrictEqual(sortRes(r.res), resOf({ add: [0, 1.5] }))
+        assert.deepStrictEqual([0, 1.5].map((id) => fs.readFileSync(`${env.fds.fdResult}/${id}/${id}`, 'utf8')), ['new|0', 'new|1.5'])
+        checkSentinels(env)
+    })
 
     it('搬移階段: 自給funGetCurrent之主鍵值不能作為單一檔名且刪除未成功時, 不以其組路徑還原(資料夾外之檔不刪不寫)', async () => {
         let env = await start('restore', { files: [['keep.txt', 'keep-v1']] })

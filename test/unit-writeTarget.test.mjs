@@ -8,9 +8,9 @@ import WDwdataFtp from '../src/WDwdataFtp.mjs'
 import { setup, run, readFiles } from './lib/wdEnv.mjs'
 
 
-//寫入、清空或刪除目標之路徑opt(第795項; dspec輸入參數之檢測機制 §4 K3「寫入或刪除目標之路徑opt比照」):
-//決定寫入、清空或刪除之目標夾之路徑鍵給了而無效(非字串、空字串、含NUL等)即拒絕(固定訊息、V19、不回顯, 先於任何建夾、清空或寫檔), null與undefined視為未給而用預設;
-//timeToleranceRemove決定刪除時機, 亦為K3例外(第795項主控裁定): 給了而無效即拒, 未給為0
+//寫入、清空或刪除目標之路徑opt(dspec輸入參數之檢測機制 §4 K3「寫入或刪除目標之路徑opt比照」):
+//決定寫入、清空或刪除之目標夾之路徑鍵給了而無效(非字串、空字串、純空白、含NUL等)即拒絕(固定訊息、V19、不回顯, 先於任何建夾、清空或寫檔), null與undefined視為未給而用預設;
+//timeToleranceRemove影響刪除任務, 亦為K3例外: 給了而無效即拒, 未給為0
 //本檔將行程之工作目錄切到沙盒內之cwd夾(預設資料夾落於其內, 結束時還原並刪除), 以其目錄樹之前後比對驗證「未動任何預設夾」
 describe('writeTarget', function() {
 
@@ -26,6 +26,7 @@ describe('writeTarget', function() {
 
     //msgs, 固定訊息(V19, 不含輸入值), 同wsemi之路徑檢查
     let msgEmpty = (name) => `invalid ${name}: must be a non-empty string`
+    let msgBlank = (name) => `invalid ${name}: must be a non-blank string`
     let msgNul = (name) => `invalid ${name}: must not contain a NUL character`
 
     //badValues, 給了而無效之代表值: [標題, 值, 訊息函數]
@@ -33,6 +34,8 @@ describe('writeTarget', function() {
         ['空字串', '', msgEmpty],
         ['非字串(數字)', 123, msgEmpty],
         ['非字串(包裝String物件)', Object('./x'), msgEmpty], //Object(字串)即包裝String物件
+        ['純空白(半形空格)', '  ', msgBlank], //經路徑解析為工作目錄下名稱為空白之資料夾
+        ['純空白(全形空格)', '\u{3000}', msgBlank],
         ['含NUL之字串', 'a\u0000b', msgNul],
     ]
 
@@ -81,10 +84,10 @@ describe('writeTarget', function() {
         fs.rmSync(root, { recursive: true, force: true })
     })
 
-    //規格(dspec §4 K3, 第660行): 寫入或刪除目標之路徑opt給了而無效即拒(固定訊息、V19、不回顯, 先於任何寫入或清除)
+    //規格(dspec §4 K3): 寫入或刪除目標之路徑opt給了而無效即拒(固定訊息、V19、不回顯, 先於任何寫入或清除)
     for (let key of keysFd) {
 
-        it(`WDwdataFtp: opt.${key}給了而無效(空字串、非字串、含NUL)即拒絕(固定訊息、不回顯), 先於任何建夾、清空與寫檔, 未退回預設夾`, async function() {
+        it(`WDwdataFtp: opt.${key}給了而無效(空字串、非字串、純空白、含NUL)即拒絕(固定訊息、不回顯), 先於任何建夾、清空與寫檔, 未退回預設夾亦未建立名稱為空白之資料夾`, async function() {
             seedCwd()
             let env = await setup(`${root}/${key}`, { files: [['a.txt', 'x']] })
             let nx = `${root}/${key}_nx` //其餘各鍵指向不存在之夾: 若於拒絕前已建夾, 此夾會存在
@@ -132,6 +135,65 @@ describe('writeTarget', function() {
         })
 
     }
+
+    //規格(sgud/rule/rulebook.md之R-WT-01): 純空白之資料夾路徑屬給了而無效, 不建立亦不清空任何資料夾; 未拒時指向工作目錄下名稱為空白之資料夾, 作fdDwStorageTemp者於下載前被清空, 作fdDwStorage者於全量模式被同步刪除
+    //改前照值使用者只有fdDwStorageTemp、fdDwStorage、fdResult、st.fdDownloadTemp與downloadFiles第2參數; 其餘5鍵原已由w-dwdata-builder以同一訊息拒絕, 但拒絕前已建立其他資料夾, 故各鍵另驗拒絕先於任何建夾(見上)
+    for (let [title, blank] of [['半形空格', '  '], ['全形空格', '\u{3000}']]) {
+
+        it(`純空白(${title})而工作目錄下已有同名之空白資料夾: downloadFiles與WDwdataFtp皆拒絕, 該夾之既有檔案不被清空、不被同步刪除`, async function() {
+            let env = await setup(`${root}/blank_${title === '半形空格' ? 'half' : 'full'}`, { files: [['a.txt', 'x']] })
+            try {
+                fs.mkdirSync(`${dirCwd}/${blank}`)
+                fs.writeFileSync(`${dirCwd}/${blank}/keep.txt`, 'keep-blank', 'utf8')
+                let snapCwd = treeOf(dirCwd)
+                assert.strict.deepEqual(snapCwd, [[`${blank}/`, null], [`${blank}/keep.txt`, 'keep-blank']], '前提: 沙盒內須確有名稱為空白之資料夾')
+
+                let cases = [
+                    ['fdDwStorageTemp', () => downloadFiles(env.st, blank, { retry: 0, retryInterval: 10 })],
+                    ['st.fdDownloadTemp', () => downloadFiles({ ...env.st, fdDownloadTemp: blank }, env.fds.fdDwStorageTemp, { retry: 0, retryInterval: 10 })],
+                    ['opt.fdDwStorageTemp', () => run(env, { fdDwStorageTemp: blank })],
+                    ['opt.fdDwStorage', () => run(env, { fdDwStorage: blank })],
+                ]
+                let outs = []
+                for (let [name, fun] of cases) {
+                    let msg = 'resolved'
+                    await fun()
+                        .catch((err) => {
+                            msg = getMsg(err)
+                        })
+                    outs.push({ name, msg, tree: treeOf(dirCwd) })
+                    fs.writeFileSync(`${dirCwd}/${blank}/keep.txt`, 'keep-blank', 'utf8') //還原哨兵檔, 使各項各自可判
+                }
+                assert.strict.deepEqual(outs, cases.map(([name]) => ({ name, msg: msgBlank(name), tree: snapCwd })))
+            }
+            finally {
+                await env.clean()
+            }
+        })
+
+    }
+
+    //對照: 只拒純空白, 名稱含空白者為有效路徑且不修剪(整串首尾帶空白者, 所建之資料夾名稱亦帶首尾空白)
+    it('WDwdataFtp: 資料夾名稱含空白(非純空白, 含首尾帶空白者)為有效路徑, 不修剪, 照常運作', async function() {
+        let env = await setup(`${root}/spaceName`, { files: [['a.txt', 'x']] })
+        try {
+            let r = await run(env, { fdDwStorage: ' dw storage ', fdResult: './fd result' })
+            assert.strict.deepEqual({
+                res: r.res,
+                names: fs.readdirSync(dirCwd).sort(), //其餘夾皆在沙盒之他處
+                storage: readFiles(`${dirCwd}/ dw storage `),
+                result: readFiles(`${dirCwd}/fd result`),
+            }, {
+                res: { success: { add: ['a.txt'], modify: [], remove: [] }, failed: [], msgCancel: '' },
+                names: [' dw storage ', 'fd result'],
+                storage: [['a.txt', 'x']],
+                result: [['a.txt/a.txt', 'x']],
+            })
+        }
+        finally {
+            await env.clean()
+        }
+    })
 
     it('WDwdataFtp: 資料夾鍵為null或undefined視為未給而用預設夾(其餘有效時照常運作, 預設夾落於cwd)', async function() {
         let env = await setup(`${root}/dflt`, { files: [['a.txt', 'x']] })
@@ -426,7 +488,7 @@ describe('writeTarget', function() {
 
     }
 
-    //timeToleranceRemove: 決定刪除時機之K3例外(第795項主控裁定), 給了而無效即拒(固定訊息、V19、不回顯, 先於任何檔案系統動作), 未給(undefined、null)為0, 有效值行為不變
+    //timeToleranceRemove: 影響刪除任務之K3例外, 給了而無效即拒(固定訊息、V19、不回顯, 先於任何檔案系統動作), 未給(undefined、null)為0, 有效值行為不變
     //觀察法(有效與未給): 防抖啟用時排程器於funRemove成功後寫刪除標記檔fdTagRemove/<id>, 該路徑為資料夾時寫入失敗, 該項列failed; 未啟用則不寫標記檔而成功
     let probeDebounce = async(tag, optExtra) => {
         let env = await setup(`${root}/tt_${tag}`, { files: [['a1.txt', 'c1'], ['a2.bin', 'c2'], ['a3.txt', 'c3']] })
@@ -464,7 +526,7 @@ describe('writeTarget', function() {
         assert.strict.deepEqual(outs, goods.map(([, failed]) => ({ failed, logs: [] })))
     })
 
-    //給了而無效即拒: 含舊讀法(isp0int加cdbl)曾收之Infinity、超出安全整數、十六進位與二進位字串、有損之數字字串(舊版等同永不到期或另值, 依K3改0即放寬為立即刪除)
+    //給了而無效即拒: 含舊讀法(isp0int加cdbl)曾收之Infinity、超出安全整數、十六進位與二進位字串、有損之數字字串(舊版等同永不到期或另值, 依K3改0即靜默關閉防抖)
     it('timeToleranceRemove: 給了而無效(Infinity、超出安全整數、十六進位字串、有損之數字字串、負數、小數、非數字字串、空字串、NaN、布林、物件、陣列、包裝Number物件)即拒絕(固定訊息、不回顯、不警告), 先於任何建夾、清空與寫檔', async function() {
         seedCwd()
         let env = await setup(`${root}/ttBad`, { files: [['a1.txt', 'c1']] })

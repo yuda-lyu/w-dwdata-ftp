@@ -90,7 +90,7 @@ describe('optReader', function() {
         assert.ok(!reNumRd.test(srcDw), 'downloadFiles不得以Number轉換rd之回傳(由rd.int轉為數值)')
     })
 
-    //timeToleranceRemove為K3例外(第795項主控裁定, 給了而無效即拒): 以rd.strict配iseint({ use: 'safe', min: 0 })判定, 通過後以cint轉為數值; 不以rd(寬鬆)、rd.int(無效取預設)讀取, 不用isp0int、cdbl
+    //timeToleranceRemove為K3例外(影響刪除任務, 給了而無效即拒): 以rd.strict配iseint({ use: 'safe', min: 0 })判定, 通過後以cint轉為數值; 不以rd(寬鬆)、rd.int(無效取預設)讀取, 不用isp0int、cdbl
     it('接線: WDwdataFtp之timeToleranceRemove經rd.strict(判型為iseint之{ use: \'safe\', min: 0 })讀取恰1處並以cint轉為數值, 不以rd、rd.int讀取, 不用isp0int與cdbl', function() {
         let reOld = /\bisp0int\b|\bcdbl\b/
         for (let s of [`import isp0int from 'wsemi/src/isp0int.mjs'`, `rd('timeToleranceRemove', 0, isp0int, 'a non-negative integer', '0')`, `cdbl(timeToleranceRemove)`]) {
@@ -113,13 +113,12 @@ describe('optReader', function() {
         assert.ok(posRead > 0 && posFirstCreate > posRead, 'timeToleranceRemove須於建立任一資料夾前檢測')
     })
 
-    it('接線: WDwdataFtp之8個資料夾鍵(寫入、清空或刪除目標)各經rdFd(rd.strict加wsemi chkPath)讀取恰1處, 不以rd(寬鬆讀取)讀取; 8鍵讀完檢測後才建立資料夾', function() {
+    it('接線: WDwdataFtp之8個資料夾鍵(寫入、清空或刪除目標)各經rdFd(rd.strictPath, 拒純空白)讀取恰1處, 不以rd(寬鬆讀取)讀取; 8鍵讀完檢測後才建立資料夾', function() {
         let keys = ['fdTagRemove', 'fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
         let srcFtp = fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8')
         let code = srcFtp.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
-        assert.ok(/import chkPath from 'wsemi\/src\/chkPath\.mjs'/.test(code), 'WDwdataFtp須匯入wsemi chkPath')
-        assert.ok(/\brd\.strict\(key, def, \(v\) => typeof v === 'string', 'a non-empty string'\)/.test(code), 'rdFd須以rd.strict讀取')
-        assert.ok(/\bchkPath\(fd, `opt\.\$\{key\}`\)/.test(code), 'rdFd須以chkPath檢測(空字串、含NUL)')
+        assert.ok(/\brd\.strictPath\(key, def, \{ nonBlank: true \}\)/.test(code), 'rdFd須以rd.strictPath讀取並檢測(空字串、純空白、含NUL)')
+        assert.ok(!/\bchkPath\b/.test(code), 'WDwdataFtp之路徑檢測皆經rd.strictPath與readDownloadTemp, 不另自行檢測')
         for (let k of keys) {
             let n = [...code.matchAll(new RegExp(`\\brdFd\\('${k}',`, 'g'))].length
             assert.ok(n === 1, `${k}須經rdFd讀取恰1處(實際${n})`)
@@ -134,8 +133,9 @@ describe('optReader', function() {
     it('接線: st.fdDownloadTemp之讀取與檢測僅於src/readDownloadTemp.mjs(單一擁有者), downloadFiles與WDwdataFtp皆匯入之; downloadFiles之匯出維持為downloadFilesCore與預設匯出', function() {
         let strip = (s) => s.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
         let srcRt = strip(fs.readFileSync('./src/readDownloadTemp.mjs', 'utf8'))
-        assert.ok(/\bget\(st, 'fdDownloadTemp'\)/.test(srcRt) && /\bchkPath\(v, 'st\.fdDownloadTemp'\)/.test(srcRt), 'readDownloadTemp須讀st.fdDownloadTemp並以chkPath檢測')
+        assert.ok(/\bget\(st, 'fdDownloadTemp'\)/.test(srcRt) && /\bchkPath\(v, 'st\.fdDownloadTemp', \{ nonBlank: true \}\)/.test(srcRt), 'readDownloadTemp須讀st.fdDownloadTemp並以chkPath檢測(拒純空白)')
         let srcDw = strip(fs.readFileSync('./src/downloadFiles.mjs', 'utf8'))
+        assert.ok(/\bchkPath\(fdDwStorageTemp, 'fdDwStorageTemp', \{ nonBlank: true \}\)/.test(srcDw), 'downloadFiles之第2參數(下載前被清空)須以chkPath檢測(拒純空白)')
         let srcFtp = strip(fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8'))
         for (let [name, code] of [['downloadFiles', srcDw], ['WDwdataFtp', srcFtp]]) {
             assert.ok(/import readDownloadTemp from '\.\/readDownloadTemp\.mjs'/.test(code), `${name}須匯入readDownloadTemp`)
