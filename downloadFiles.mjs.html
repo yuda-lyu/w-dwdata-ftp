@@ -60,15 +60,15 @@ import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
 import maskDiagText from 'wsemi/src/maskDiagText.mjs'
 import maskDiagErr from 'wsemi/src/maskDiagErr.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
-import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
-import fsCleanFolder from 'wsemi/src/fsCleanFolder.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
 import readDownloadTemp from './readDownloadTemp.mjs'
+import readIsFile from './readIsFile.mjs'
+import removeAndChk from './removeAndChk.mjs'
 import chkFolderPlace from './chkFolderPlace.mjs'
 
 
@@ -88,7 +88,7 @@ import chkFolderPlace from './chkFolderPlace.mjs'
  * Windows另拒含冒號、&lt; > " | ? *或控制字元(0x01～0x1F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9、CONIN$、CONOUT$等，加副檔名者亦同)之名稱(以上訊息為'invalid name from the server: must be a file name that can be saved inside fdDwStorageTemp')，
  * 以及僅大小寫不同而落在同一本機檔之各檔(訊息為'invalid names from the server: must not differ only in letter case')；FTP之列表解析會先修剪名稱首尾之空白，故FTP下載取修剪後之名稱
  *
- * 下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除、起手清空fdDwStorageTemp失敗(訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)
+ * 下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除(含一直讀不到其狀態而無法確認已不存在，訊息'can not remove the residue of a failed file')、起手清空fdDwStorageTemp失敗(含清空後仍有項目或無法列舉確認；訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)
  *
  * 因失敗之檔不在files內，使用端若以鏡像方式同步(files內沒有即視為已刪除)，須自行處理failed內之檔案(例如沿用前次檔案)，否則失敗之檔會被視為已刪除
  *
@@ -160,7 +160,8 @@ let downloadFiles = async(st, fdDwStorageTemp, opt = {}) => {
 //downloadFilesCore, downloadFiles之本體, 供WDwdataFtp使用: 另回傳namesRejected(名稱被拒之伺服器回報名稱), 只可與本機既有檔名比對, 不可用以組路徑, 亦不對外交出
 //useShowLog, 紀錄函數失敗時是否於console輸出固定訊息, WDwdataFtp轉入其opt.useShowLog; downloadFiles無此設定故一律輸出
 //rTempRead, WDwdataFtp建構時已讀取並檢測通過之st.fdDownloadTemp(readDownloadTemp之回傳), 給了即沿用而不再重讀st(所用即所檢測); downloadFiles未給(null)
-let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, rTempRead = null) => {
+//extIndex, WDwdataFtp為各檔另存索引檔(hash檔)所接之副檔名: 檔名接上後超過單一名稱上限者不下載而列入failed, 其餘檔案照常; downloadFiles不存索引檔故未給(空字串)
+let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, rTempRead = null, extIndex = '') => {
     let errTemp = null
     let isFail = false
 
@@ -228,8 +229,8 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
     //core
     let core = async() => {
 
-        //fsCleanFolder, 清空失敗(前輪檔案仍在)須視為整輪失敗, 否則前輪檔案會被當成本輪下載成果交出
-        chkFsResult(fsCleanFolder(fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
+        //清空fdDwStorageTemp, 清空失敗(前輪檔案仍在)須視為整輪失敗, 否則前輪檔案會被當成本輪下載成果交出
+        chkFsResult(removeAndChk('items', fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
 
         //newFtp, fdDownloadTemp以上方檢測通過之值覆蓋(展開st會再讀一次該鍵, 存取器可回傳不同之值), 使w-ftp所用即所檢測; 未給時為w-ftp之預設'./_wftpDownloadTemp', 同w-ftp自行取預設
         let newFtp = () => {
@@ -293,14 +294,24 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
             throw errConn
         }
 
-        //removeResidue, w-ftp(1.0.75以上)失敗時不會於目標留下殘檔, 此為不依賴其保證之防護: 失敗後須確認該檔不存在, 不可把可能不完整之檔留在資料夾; Windows下刪除中之檔案可能短暫占用故重試, 刪不掉視為整輪失敗
+        //isResidueLeft, 殘檔是否仍在: 讀不到狀態者無從確認已不存在, 視為仍在(由removeResidue重試)
+        let isResidueLeft = (fp) => {
+            try {
+                return readIsFile(fp)
+            }
+            catch (err) {
+                return true
+            }
+        }
+
+        //removeResidue, w-ftp(1.0.75以上)失敗時不會於目標留下殘檔, 此為不依賴其保證之防護: 失敗後須確認該檔不存在, 不可把可能不完整之檔留在資料夾; Windows下刪除中之檔案可能短暫占用故重試, 刪不掉(含一直讀不到狀態)視為整輪失敗
         let removeResidue = async(fp) => {
             for (let i = 0; i &lt; 20; i++) {
-                if (!fsIsFile(fp)) {
+                if (!isResidueLeft(fp)) {
                     return
                 }
                 fsDeleteFile(fp)
-                if (!fsIsFile(fp)) {
+                if (!isResidueLeft(fp)) {
                     return
                 }
                 await delay(50)
@@ -440,6 +451,16 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
                     break
                 }
 
+                //索引檔名過長之檔, 不下載而逕列失敗: 名稱不變則每次皆同, 不重試; 名稱本身即過長者照舊由下載失敗呈現
+                if (extIndex !== '' &amp;&amp; chkServerName.isNameFit(name) &amp;&amp; !chkServerName.isNameFit(`${name}${extIndex}`)) {
+                    failed.push({ name, rpath, attempts: 0, msg: chkServerName.msgIndex })
+                    srLogError({ event: 'ftp.download', name, attempts: 0, msg: `give up: ${chkServerName.msgIndex}` })
+                    if (trace) {
+                        trace('giveup', { name, attempts: 0, msg: chkServerName.msgIndex })
+                    }
+                    continue
+                }
+
                 //downloadOne
                 let r = await downloadOne(name, rpath, fp)
 
@@ -542,7 +563,7 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
 
     //cleanTemp, 本輪整輪失敗時清空fdDwStorageTemp, 使殘檔與其餘已下載之檔案皆不留存, 呼叫端即使不處理reject亦不會讀到不完整之下載, 清空失敗僅紀錄不取代原錯誤
     let cleanTemp = () => {
-        let r = fsCleanFolder(fdDwStorageTemp)
+        let r = removeAndChk('items', fdDwStorageTemp)
         if (r.error) {
             srLogError({ event: 'cleanTemp', msg: maskLog(r.error) })
         }
@@ -602,7 +623,7 @@ export default downloadFiles
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 20:24:16 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 25 2026 09:44:10 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
