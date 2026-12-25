@@ -143,8 +143,8 @@
     <dd class="tag-description"><ul class="dummy"><li><p>基於檔案之下載FTP數據與任務建構器</p>
 <p>執行階段最新hash數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder</p>
 <p>執行階段最新數據放置於fdDwStorageTemp，前次數據放置於fdDwStorage，下載完成之輪於結束前會將fdDwStorageTemp內未變更與已處理成功之檔案搬入fdDwStorage(全量模式為鏡像同步，增量模式為複製)，再清空fdDwStorageTemp；本輪取消(結果之msgCancel有值，例如取得既有數據或比對階段錯誤、'no difference')時不搬移，fdDwStorage維持前次內容，僅清空fdDwStorageTemp</p>
-<p>預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、改名、刪除資料夾或檔案)失敗時拋出錯誤(本套件之固定訊息如'can not delete the result folder'，不帶路徑；系統錯誤碼如'EPERM'設於錯誤之code，move-files-to-storage之錯誤紀錄另有code欄)：
-funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。
+<p>預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、寫入、改名、刪除資料夾或檔案)失敗時拋出錯誤(本套件之固定訊息如'can not delete the result folder'，不帶路徑；系統錯誤碼如'EPERM'設於錯誤之code，事件物件之error事件與srLog.error之proc-*、move-files-to-storage紀錄於錯誤帶code時另有code欄，本輪結果failed之各項只有訊息)：
+funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，皆於其後確認結果，項目仍在或讀不到狀態者視為失敗。
 建構時各資料夾之建立失敗不於當下回報，於該輪由上述檢查或讀取失敗現形(fdTaskCpActualSrc、fdTaskCpSrc屬w-data-scheduler)</p>
 <p>預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為<code>fdResult/&lt;id&gt;</code>內之暫存檔，再改名取代<code>&lt;id&gt;</code>(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
 寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；<code>fdResult/&lt;id&gt;</code>為連結資料夾，或<code>&lt;id&gt;/&lt;id&gt;</code>位置為資料夾者，該項失敗</p>
@@ -152,7 +152,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
 不合者預設funAdd、funModify、funRemove拋固定訊息使該項列失敗，其他項照常；例外：主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者，於比對階段取消該輪，不列入failed(w-data-scheduler之行為，msgCancel為'error at proc-compare')；儲存與暫存資料夾之既有檔照原名操作(非Windows含反斜線之舊檔名亦可)，但不跳出該資料夾</p>
 <p>檔名僅大小寫不同於前輪者(不分大小寫之檔案系統如Windows，是否同一本機檔由檔案系統認定)：增量模式沿用本機既有檔名為id(下載檔一併改名，被占用時重試，仍失敗則取消本輪；srLog.info記keep-local-name)，故只於內容變更時處理；
 全量模式視為舊名刪除與新名新增，下載失敗者以原名沿用前次檔案(視為未變更)，funAdd失敗者不以舊名檔當新名之前次檔案，funRemove失敗者fdDwStorage保留原名舊檔且本輪不存新名檔(下輪兩者一併再處理；於再處理前伺服器移除該檔或改回原名時，不會再以新名呼叫funRemove)</p>
-<p>下載階段：逐檔下載，某檔失敗時重新連線後重試(opt.retry)，重試用盡之檔不視為整輪失敗，僅不納入本輪新下載檔案(全量模式沿用fdDwStorage內前次檔案，視為未變更，不會被當成已刪除)；連線、ls失敗或全部檔案皆失敗則取消該輪，詳見downloadFiles</p>
+<p>下載階段：逐檔下載，某檔失敗時重新連線後重試(opt.retry)，重試用盡之檔不視為整輪失敗，僅不納入本輪新下載檔案(全量模式沿用fdDwStorage內前次檔案，視為未變更，不會被當成已刪除；讀不到有無前次檔案者取消該輪)；連線、ls失敗或全部檔案皆失敗則取消該輪，詳見downloadFiles</p>
 <p>伺服器回報之名稱不能原樣存為本機檔名者(判準見downloadFiles)不下載、不寫入任何檔；全量模式下fdDwStorage第1層若有指向同一本機檔之前次檔案(Windows檔名不分大小寫，其他平台須完全相同)，同樣沿用之(視為未變更)</p>
 <p>主階段(funAdd、funModify、funRemove)逐項處理，某項拋錯或reject不中止本輪，其餘項照常處理(w-data-scheduler 1.0.77起)。是否處理成功以排程器交來之本輪結果success為準(與w-dwdata-builder更新fdDwCurrent一致)：未列於success之新增/變更檔不會搬入fdDwStorage，未列於success之刪除檔不會自fdDwStorage移除，含處理失敗者，以及函數成功而其後排程器之任務狀態更新失敗者(列於failed，msg為'failed to update task state')；下輪比對仍有差異而再處理，故為至少一次語意，funAdd、funModify、funRemove須可重複執行</p></li></ul></dd>
     
@@ -160,7 +160,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WDwdataFtp.mjs.html">WDwdataFtp.mjs</a>, <a href="WDwdataFtp.mjs.html#line191">line 191</a>
+        <a href="WDwdataFtp.mjs.html">WDwdataFtp.mjs</a>, <a href="WDwdataFtp.mjs.html#line192">line 192</a>
     </li></ul></dd>
     
 
@@ -1761,7 +1761,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
 名稱須為單一名稱(非空字串、非'.'與'..'、不含'/'、反斜線與NUL，反斜線於各平台皆拒；以wsemi之isFileName判定)，且組出之本機路徑須嚴格位於fdDwStorageTemp內(以wsemi之isPathInside判定)；
 Windows另拒含冒號、&lt; &gt; &quot; | ? *或控制字元(0x01～0x1F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9、CONIN$、CONOUT$等，加副檔名者亦同)之名稱(以上訊息為'invalid name from the server: must be a file name that can be saved inside fdDwStorageTemp')，
 以及僅大小寫不同而落在同一本機檔之各檔(訊息為'invalid names from the server: must not differ only in letter case')；FTP之列表解析會先修剪名稱首尾之空白，故FTP下載取修剪後之名稱</p>
-<p>下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除、起手清空fdDwStorageTemp失敗(訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)</p>
+<p>下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除(含一直讀不到其狀態而無法確認已不存在，訊息'can not remove the residue of a failed file')、起手清空fdDwStorageTemp失敗(含清空後仍有項目或無法列舉確認；訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)</p>
 <p>因失敗之檔不在files內，使用端若以鏡像方式同步(files內沒有即視為已刪除)，須自行處理failed內之檔案(例如沿用前次檔案)，否則失敗之檔會被視為已刪除</p>
 <p>注意：本版回傳型態由陣列改為物件{ files, failed }；各檔單次下載時限opt.timeFile預設100000ms(SFTP自w-ftp 1.0.75起亦受此時限約束，大檔須自行給較大值)；
 FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，各檔皆會失敗</p></li></ul></dd>
@@ -2682,7 +2682,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 20:24:16 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 25 2026 09:44:10 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

@@ -74,13 +74,14 @@ let setup = async(fdSbx, o = {}) => {
 }
 
 
-//run, 執行一輪WDwdataFtp至end事件, 回傳本輪結果res、srLog之info與error紀錄、非info之change事件evs
+//run, 執行一輪WDwdataFtp至end事件, 回傳本輪結果res、srLog之info與error紀錄、非info之change事件evs(只取event、id與msg)與evsAll(除type外之全部欄位, 供驗code)
 //onInfo為srLog.info之同步回調(供以事件同步地於指定階段注入故障)
 let run = async(env, opt = {}, onInfo = null) => {
     let pm = w.genPm()
     let infos = []
     let errors = []
     let evs = []
+    let evsAll = []
     let ev = await WDwdataFtp(env.st, {
         ...env.fds,
         useShowLog: false,
@@ -106,11 +107,13 @@ let run = async(env, opt = {}, onInfo = null) => {
     ev.on('change', (msg) => {
         if (msg.type === 'error') {
             evs.push({ event: msg.event, ...(msg.id !== undefined ? { id: msg.id } : {}), msg: msg.msg })
+            let { type, ...o } = msg
+            evsAll.push(o)
         }
     })
     ev.on('end', (res) => pm.resolve(res))
     let res = await pm
-    return { res, infos, errors, evs }
+    return { res, infos, errors, evs, evsAll }
 }
 
 
@@ -158,13 +161,14 @@ let readIds = (fd) => {
 }
 
 
-//mockFs, 令fs[name]於第1個引數為路徑fp時拋出代碼code之錯誤(訊息帶路徑, 同Node原生錯誤), 其餘委託原函數; times為拋錯次數上限
+//mockFs, 令fs[name]於第1個引數為路徑fp時拋出代碼code之錯誤(訊息帶路徑, 同Node原生錯誤), 其餘委託原函數; times為拋錯次數上限, skip為先照常執行之次數(供只令指定之某次失敗)
 //wsemi之檔案函數與本套件皆於呼叫時自fs預設匯出物件取方法, 故替身對兩者皆生效; 呼叫端須於測試結束時restore
-let mockFs = (name, fp, code, times = Infinity) => {
+let mockFs = (name, fp, code, times = Infinity, skip = 0) => {
     let ori = fs[name]
+    let num = 0
     let hit = 0
     let m = mock.method(fs, name, function(...args) {
-        if (hit < times && typeof args[0] === 'string' && path.resolve(args[0]) === path.resolve(fp)) {
+        if (hit < times && typeof args[0] === 'string' && path.resolve(args[0]) === path.resolve(fp) && ++num > skip) {
             hit++
             let err = new Error(`${code}: mock failure, ${name} '${args[0]}'`)
             err.code = code

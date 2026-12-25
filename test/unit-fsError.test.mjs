@@ -1,5 +1,6 @@
 import fs from 'fs'
 import path from 'path'
+import { mock } from 'node:test'
 import { execFileSync } from 'child_process'
 import assert from 'assert'
 import w from 'wsemi'
@@ -9,7 +10,8 @@ import { mkMountLink, rmMountLink } from './lib/mountLink.mjs'
 
 
 //規格(sgud/rule/rulebook.md之R-FSE-01、R-FSE-02、R-FSE-04): wsemi之檔案函數(fsCreateFolder、fsCleanFolder等)失敗時回傳{ error }而不拋錯, WDwdataFtp之預設函數須檢查回傳,
-//失敗即以wsemi之chkFsResult拋出本套件之固定訊息(不帶路徑), 系統錯誤碼設於code(move-files-to-storage之錯誤紀錄另有code欄); 以fs直接操作者亦為固定訊息:
+//失敗即以wsemi之chkFsResult拋出本套件之固定訊息(不帶路徑), 系統錯誤碼設於code; 以fs直接操作者亦為固定訊息並帶原錯誤之code(沒有者不設; genFixedErr):
+//error事件與srLog.error之紀錄(逐項函數、下載階段、move-files-to-storage)有系統錯誤碼時另有code欄, 本輪結果failed之各項只有訊息
 //1. 預設funAdd、funModify建立結果夾或移除結果夾舊檔失敗: 該項列failed、不進fdDwCurrent、不搬入fdDwStorage, 其餘項照常處理, 下輪排除原因後重試成功
 //2. 預設funDownload清空fdDwAttime或沿用前次檔案失敗: 取消本輪, 不逐項處理, fdDwCurrent、fdDwStorage、fdResult維持前次內容, 下輪重試
 //3. 結束時清空fdDwStorageTemp失敗、搬移階段之複製、還原失敗: 僅記錄srLog.error(move-files-to-storage), 本輪取消時仍記錄未搬移
@@ -29,6 +31,10 @@ describe('fsError', function() {
     let msgRestore = 'can not restore a file in fdDwStorageTemp'
     let msgRemoveOld = 'can not remove other items in the result folder'
     let msgNotFolder = 'invalid fd: must be a folder or not exist'
+    let msgCheck = 'can not check the result folder'
+    let msgReplace = 'can not replace the result file'
+    let msgResolve = 'can not resolve a file name in fdDwStorage'
+    let msgHash = 'can not write a hash file to fdDwAttime'
 
     //moveErrors, 搬移階段之錯誤紀錄[訊息, 系統錯誤碼]
     let moveErrors = (r) => r.errors.filter((v) => v.event === 'move-files-to-storage').map((v) => [v.msg, v.code])
@@ -569,10 +575,100 @@ describe('fsError', function() {
 
         let r = await run(env)
         assert.ok(m.hit() >= 1, '替身須實際被呼叫')
-        checkRemoveFailed(env, r, 'can not check the result folder')
+        checkRemoveFailed(env, r, msgCheck)
 
         m.restore()
         await checkRemoved(env)
+    })
+
+    //--- 固定訊息之錯誤帶系統錯誤碼: 以fs直接操作之各站點, 與hash檔之寫入
+
+    //mockCond, 令fs之方法(name為'realpathSync.native'等)於cond(args, 第幾次符合)為true時拋出錯誤, code為undefined者錯誤不帶code(訊息帶路徑, 同Node原生錯誤)
+    let mockCond = (name, isTar, code, nth = null) => {
+        let [obj, key] = name === 'realpathSync.native' ? [fs.realpathSync, 'native'] : [fs, name]
+        let ori = obj[key]
+        let num = 0
+        let hit = 0
+        let m = mock.method(obj, key, function(...args) {
+            if (isTar(args) && (nth === null || ++num === nth)) {
+                hit++
+                let err = new Error(`mock failure, ${name} '${path.resolve(String(args[0]))}'`)
+                if (code !== undefined) {
+                    err.code = code
+                }
+                throw err
+            }
+            return ori.apply(this, args)
+        })
+        mocks.push({ restore: () => m.mock.restore() })
+        return () => hit
+    }
+
+    //isPath, 第i個引數是否為路徑fp
+    let isPath = (fp, i = 0) => (args) => typeof args[i] === 'string' && path.resolve(args[i]) === path.resolve(fp)
+
+    //sites, 各站點[說明, 固定訊息, 事件, 逐項之模式(空字串為下載階段), 裝設替身]: 第1輪a.txt為第1版, 第2輪為變更(removal者為刪除)
+    let sites = [
+        ['解析本機既有檔名(增量模式)', msgResolve, 'proc-callfun-download', '', (env, code) => mockCond('realpathSync.native', isPath(`${env.fds.fdDwStorage}/a.txt`), code)],
+        ['預設funRemove確認結果夾有無項目', msgCheck, 'proc-remove-callfun-remove', 'remove', (env, code) => mockCond('lstatSync', isPath(`${env.fds.fdResult}/a.txt`), code)],
+        ['預設funRemove刪除結果夾(確認種類之後一直讀不到狀態)', msgDelete, 'proc-remove-callfun-remove', 'remove', (env, code) => {
+            let isTar = isPath(`${env.fds.fdResult}/a.txt`)
+            let n = 0
+            return mockCond('lstatSync', (args) => isTar(args) && ++n > 1, code)
+        }],
+        ['預設funModify以改名取代結果檔', msgReplace, 'proc-diff-callfun-modify', 'modify', (env, code) => mockCond('renameSync', isPath(`${env.fds.fdResult}/a.txt/a.txt`, 1), code)],
+        ['預設funModify移除結果夾內其他項目', msgRemoveOld, 'proc-diff-callfun-modify', 'modify', (env, code) => mockCond('unlinkSync', isPath(`${env.fds.fdResult}/a.txt/stale.txt`), code)],
+        ['預設funDownload寫入hash檔', msgHash, 'proc-callfun-download', '', (env, code) => mockCond('writeFileSync', isPath(`${env.fds.fdDwAttime}/a.txt.json`), code)],
+    ]
+
+    for (let [i, [desc, msg, event, mode, mockSite]] of sites.entries()) {
+        for (let code of ['EPERM', 'EBUSY', undefined]) {
+
+            it(`${desc}失敗(${code === undefined ? '原錯誤沒有系統錯誤碼' : code})時, error事件與srLog.error為固定訊息(不含路徑)${code === undefined ? '而無code欄' : '且code欄為該系統錯誤碼'}, 本輪結果只有訊息; 排除後下輪成功`, async () => {
+                let env = await start(`code_${i}_${code}`, [['a.txt', 'a-v1'], ['b.txt', 'b-v1']])
+                let opt = { useExpandOnOldFiles: i === 0 }
+                await run(env, opt)
+                fs.writeFileSync(`${env.fds.fdResult}/a.txt/stale.txt`, 'stale', 'utf8')
+                env.setFiles(mode === 'remove' ? [['b.txt', 'b-v1']] : [['a.txt', 'a-v2'], ['b.txt', 'b-v1']])
+                let before = [readFiles(env.fds.fdDwStorage), readFiles(env.fds.fdDwCurrent)]
+                let hit = mockSite(env, code)
+
+                let r1 = await run(env, opt)
+                assert.ok(hit() >= 1, '替身須實際被呼叫')
+                let rec = { event, ...(mode === '' ? {} : { id: 'a.txt' }), ...(code === undefined ? {} : { code }), msg }
+                assert.deepStrictEqual(r1.evsAll, [rec])
+                assert.deepStrictEqual(r1.errors.filter((v) => v.event === event), [rec])
+                assert.deepStrictEqual(r1.res, mode === '' ? resOf({ msgCancel: 'error at proc-callfun-download' }) : resOf({ failed: [failedOf(mode, 'a.txt')] }))
+                assert.deepStrictEqual([readFiles(env.fds.fdDwStorage), readFiles(env.fds.fdDwCurrent)], before)
+
+                mocks.splice(0).forEach((m) => m.restore())
+                let r2 = await run(env, opt)
+                assert.deepStrictEqual(r2.res, resOf(mode === 'remove' ? { remove: ['a.txt'] } : { modify: ['a.txt'] }))
+                assert.deepStrictEqual(readFiles(env.fds.fdResult), [...(mode === 'remove' ? [] : [['a.txt/a.txt', 'a-v2']]), ['b.txt/b.txt', 'b-v1']])
+            })
+
+        }
+    }
+
+    it('預設funRemove: 結果位置確為檔案(非讀不到狀態)時, error事件為固定訊息而無code欄', async () => {
+        let { env, fp } = await removeRound('codeNotFolder')
+        fs.writeFileSync(fp, 'not-a-folder', 'utf8')
+        let r = await run(env)
+        assert.deepStrictEqual(r.evsAll, [{ event: 'proc-remove-callfun-remove', id: 'a.txt', msg: msgNotFolder }])
+    })
+
+    it('接線: src不得直接以fs寫檔, 以fs直接操作而拋之固定訊息皆經genFixedErr(3處)', () => {
+        let strip = (v) => v.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
+        let nums = {}
+        for (let name of fs.readdirSync('./src').filter((v) => v.endsWith('.mjs'))) {
+            let code = strip(fs.readFileSync(`./src/${name}`, 'utf8'))
+            assert.deepStrictEqual([...code.matchAll(/\bfs\.(?:promises\.)?(?:write|append)\w*\(/g)], [], name)
+            let n = [...code.matchAll(/\bthrow genFixedErr\(/g)].length
+            if (n > 0) {
+                nums[name] = n
+            }
+        }
+        assert.deepStrictEqual(nums, { 'WDwdataFtp.mjs': 3 })
     })
 
 })

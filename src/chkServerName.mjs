@@ -35,6 +35,18 @@ let fold = (s) => {
 }
 
 
+//msgIndex, 名稱本身可存但加上索引檔副檔名後過長時之固定訊息(僅WDwdataFtp用, 規則R-SN-06)
+let msgIndex = `invalid name from the server: must be short enough to add the extension of its hash file`
+
+
+//isNameFit, 名稱是否在檔案系統單一名稱之長度上限內: Windows為255個UTF-16字碼單位, 其他平台為255位元組(UTF-8);
+//以長度判定而不以試寫之錯誤碼判定: Windows對過長之單一名稱回報ENOENT, 與資料夾不存在者分不出
+let isNameFit = (name, platform = process.platform) => {
+    let n = platform === 'win32' ? name.length : Buffer.byteLength(name, 'utf8')
+    return n <= 255
+}
+
+
 //splitNames, 分類伺服器回報之檔名, 供下載前判定: items為可下載者{ name, fp }(fp為核對通過之本機絕對路徑, 下載與清除殘檔即使用此值),
 //  invalid為無法原樣存於fd內之名稱, clash為Windows上僅大小寫不同而落在同一本機檔之各名稱(全部不下載, 完全相同之重複列舉不算); 各陣列保留原順序
 let splitNames = (fd, names, platform = process.platform, pm = path) => {
@@ -125,6 +137,8 @@ let getFpLocal = (fd, id, platform = process.platform, pm = path) => {
 let chkServerName = {
     msgName,
     msgCase,
+    msgIndex,
+    isNameFit,
     isStrictInside,
     fold,
     splitNames,

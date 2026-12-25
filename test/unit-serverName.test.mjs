@@ -136,6 +136,27 @@ describe('serverName', function() {
         assert.deepStrictEqual({ items: r2.items.map((v) => v.name), invalid: r2.invalid, clash: r2.clash }, { items: names, invalid: [], clash: [] })
     })
 
+    it('規則R-SN-06: isNameFit以各平台之單位判定單一名稱之長度上限(Windows為255個UTF-16字碼單位, 其他平台為255位元組)', function() {
+        let { isNameFit } = chkServerName
+        for (let [name, win, other] of [
+            ['a', true, true],
+            ['a'.repeat(255), true, true],
+            ['a'.repeat(256), false, false],
+            ['檔'.repeat(85), true, true], //255位元組
+            ['檔'.repeat(86), true, false], //258位元組
+            ['檔'.repeat(255), true, false],
+            ['檔'.repeat(256), false, false],
+            ['\u{1F600}'.repeat(63), true, true], //126單位, 252位元組
+            ['\u{1F600}'.repeat(64), true, false], //128單位, 256位元組
+            ['\u{1F600}'.repeat(128), false, false], //256單位
+        ]) {
+            let show = `${Array.from(name)[0]} x ${Array.from(name).length}`
+            assert.strictEqual(isNameFit(name, 'win32'), win, `win32 ${show}`)
+            assert.strictEqual(isNameFit(name, 'linux'), other, `linux ${show}`)
+            assert.strictEqual(isNameFit(name), process.platform === 'win32' ? win : other, `未給平台 ${show}`)
+        }
+    })
+
     it('fold: 以逐字元轉小寫(長度不變者)為比對鍵, 不誤併ı與i、ſ與s、µ與μ, 併ᾼ與ᾳ', function() {
         assert.ok(fold('AbC.TXT') === fold('abc.txt'), '英文字母不分大小寫')
         assert.ok(fold('ı') !== fold('i'), 'ı與i不併')
