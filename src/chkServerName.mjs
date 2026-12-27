@@ -1,7 +1,8 @@
 //本模組為外來名稱(伺服器回報之檔名, 以及作為本機路徑一段之主鍵值)用於本機路徑前之檢查(單一擁有者, 規則R-SN-01～R-SN-03、R-SN-05、R-PK-01);
 //單一名稱與落點之判定用wsemi之isFileName與isPathInside, 本模組只持有本套件之組合與比對規則:
 //  伺服器檔名以isFileName(win32Strict)判定(非空字串、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號、< > " | ? *、控制字元、尾端之點與空白、保留裝置名(含加副檔名者));
-//  主鍵值以isFileName(不設win32Strict)判定; Windows上僅大小寫不同之兩檔由splitNames拒之;
+//  主鍵值以同一判準判定(惟先字串化), 由wsemi拒絕建立者先以固定訊息回報; Windows上僅大小寫不同之兩檔由splitNames拒之;
+//  儲存與暫存資料夾內之既有檔不設win32Strict(舊版寫入之此類檔須能認出與刪除), 惟不得以該名稱新建(isCreatable);
 //  組出之本機路徑另以isPathInside核對須嚴格位於目標資料夾內; 拒絕訊息為固定詞彙, 不回顯名稱
 //反斜線於非Windows亦拒(isFileName之基本規則): 下載後處理名稱之各層不保證把它當一般字元
 import path from 'path'
@@ -101,7 +102,14 @@ let namesKeep = (namesLocal, namesRejected, platform = process.platform) => {
 }
 
 
-//isLocalName, 儲存與暫存資料夾內之檔能否照該名稱操作(沿用、搬移、還原, 規則R-PK-01): Windows以isFileName判定(同主鍵值);
+//isCreatable, 名稱能否於本機新建(規則R-PK-01): Windows之尾端點或空白與保留裝置名不能(wsemi 1.9.128起其寫檔與建夾函數拒收), 其他平台不限;
+//  用於儲存與暫存資料夾內之既有檔: 為false者可讀取與刪除, 不能複製進另一資料夾
+let isCreatable = (name, platform = process.platform) => {
+    return platform !== 'win32' || isFileName(name, { platform, win32Strict: true })
+}
+
+
+//isLocalName, 儲存與暫存資料夾內之檔能否照該名稱操作(沿用、搬移、還原, 規則R-PK-01): Windows以isFileName判定(不設win32Strict, 尾端點或空白與保留裝置名之既有檔亦收);
 //其他平台之反斜線為合法檔名字元(既有舊檔可能含之), 僅不得為空、'.'、'..'或含'/'、NUL; isFileName於各平台皆拒反斜線, 無法表達此規則, 故此分支保留自有判定
 let isLocalName = (name, platform = process.platform) => {
     if (platform === 'win32') {
@@ -119,11 +127,11 @@ let getFpInside = (fd, fn, pm) => {
 }
 
 
-//getFpItem, 以主鍵值組資料夾fd內之路徑: 字串化後須通過isFileName(檢查對象為主鍵值本身, ext為其後所接之副檔名; 不設win32Strict, 尾端點或空白與保留裝置名可照原名操作);
+//getFpItem, 以主鍵值組資料夾fd內之路徑: 字串化後須通過isFileName(檢查對象為主鍵值本身, ext為其後所接之副檔名; 設win32Strict, 同伺服器檔名);
 //回傳核對通過之絕對路徑, 否則null
 let getFpItem = (fd, id, ext = '', platform = process.platform, pm = path) => {
     let name = String(id)
-    return isFileName(name, { platform }) ? getFpInside(fd, `${name}${ext}`, pm) : null
+    return isFileName(name, { platform, win32Strict: true }) ? getFpInside(fd, `${name}${ext}`, pm) : null
 }
 
 
@@ -143,6 +151,7 @@ let chkServerName = {
     fold,
     splitNames,
     namesKeep,
+    isCreatable,
     isLocalName,
     getFpItem,
     getFpLocal,

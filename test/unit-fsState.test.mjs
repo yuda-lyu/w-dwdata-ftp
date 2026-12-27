@@ -527,26 +527,33 @@ describe('fsState', function() {
     let msgCleanAttime = 'can not clean the folder fdDwAttime'
     let msgRestore = 'can not restore a file in fdDwStorageTemp'
 
-    //mockUnseen, 令wsemi之刪除類函數把仍在之項目fp當成不存在(1.9.127回報成功而未刪除): fp之第nth次lstatSync與緊接其後之statSync皆拋出代碼code之錯誤(其以此二者判定有無項目);
-    //isKeep為true者其後對fp之取狀態與列舉一直失敗, false者其後照常
-    let mockUnseen = (fp, code, nth, isKeep) => {
+    //mockUnseen, 令wsemi之刪除類函數刪不掉仍在之項目fp, how為:
+    //'once'、'keep': 讀不到狀態, fp之第nth次lstatSync拋出代碼code之錯誤, 'keep'者其後對fp之取狀態與列舉一直失敗(wsemi 1.9.128起回報錯誤碼; 之前當成不存在而回報成功);
+    //'noop': 回報成功而未刪除, fp與其內項目之移除(unlinkSync、rmSync、rmdirSync)無作用
+    let mockUnseen = (fp, code, nth, how) => {
         let fpTar = path.resolve(fp)
-        let hits = { lstat: 0, stat: 0, keep: 0 }
+        let hits = { num: 0 }
+        if (how === 'noop') {
+            for (let name of ['unlinkSync', 'rmSync', 'rmdirSync']) {
+                let ori = fs[name]
+                let m = mock.method(fs, name, function(...args) {
+                    if (typeof args[0] === 'string' && `${path.resolve(args[0])}${path.sep}`.startsWith(`${fpTar}${path.sep}`)) {
+                        hits.num++
+                        return
+                    }
+                    return ori.apply(this, args)
+                })
+                mocks.push({ restore: () => m.mock.restore() })
+            }
+            return hits
+        }
         let num = 0
-        let step = 'wait'
         let chkFail = (name) => {
-            if (step === 'keep') {
-                hits.keep++
-                return true
+            if (hits.num > 0) {
+                return how === 'keep'
             }
-            if (step === 'armed') {
-                step = isKeep ? 'keep' : 'done'
-                hits.stat += name === 'statSync' ? 1 : 0
-                return name === 'statSync'
-            }
-            if (step === 'wait' && name === 'lstatSync' && ++num === nth) {
-                step = 'armed'
-                hits.lstat++
+            if (name === 'lstatSync' && ++num === nth) {
+                hits.num++
                 return true
             }
             return false
@@ -566,29 +573,34 @@ describe('fsState', function() {
         return hits
     }
 
-    //checkUnseen, 還原替身並確認其實際被呼叫(isKeep者其後之確認亦讀不到)
-    let checkUnseen = (hits, isKeep) => {
+    //checkUnseen, 還原替身並確認其實際被呼叫
+    let checkUnseen = (hits) => {
         restoreAll()
-        assert.deepEqual([hits.lstat, hits.stat, hits.keep > 0], [1, 1, isKeep], '替身須實際被呼叫')
+        assert.ok(hits.num >= 1, '替身須實際被呼叫')
     }
 
     for (let code of codes) {
-        for (let isKeep of [false, true]) {
+        for (let how of ['once', 'keep', 'noop']) {
 
-            //tag, desc, 其後照常者確認時看得到該項目仍在(沒有系統錯誤碼), 其後仍讀不到者帶系統錯誤碼
-            let tag = `${code}_${isKeep ? 'keep' : 'once'}`
-            let desc = `${code}, 其後${isKeep ? '仍讀不到' : '照常'}`
-            let codeExp = isKeep ? code : undefined
+            //回報成功而未刪除者與錯誤碼無關, 只驗一次
+            if (how === 'noop' && code !== codes[0]) {
+                continue
+            }
 
-            it(`預設funRemove: 刪除結果夾時讀不到其狀態(${desc}), 該項失敗而結果夾與儲存區不變, 不得當成已刪除; 下輪刪除`, async () => {
+            //tag, desc, 讀不到狀態者帶系統錯誤碼, 回報成功而未刪除者於確認時看得到該項目仍在(沒有系統錯誤碼)
+            let tag = how === 'noop' ? how : `${code}_${how}`
+            let desc = { once: `讀不到其狀態(${code}, 其後照常)`, keep: `讀不到其狀態(${code}, 其後仍讀不到)`, noop: '回報成功而項目仍在' }[how]
+            let codeExp = how === 'noop' ? undefined : code
+
+            it(`預設funRemove: 刪除結果夾時${desc}, 該項失敗而結果夾與儲存區不變, 不得當成已刪除; 下輪刪除`, async () => {
                 let env = await start(`unRemove_${tag}`, [['a.txt', 'a-v1'], ['b.txt', 'b-v1']])
                 await run(env)
                 env.setFiles([['b.txt', 'b-v1']])
                 let before = snap(env)
-                let hits = mockUnseen(`${env.fds.fdResult}/a.txt`, code, 2, isKeep) //第1次為確認其為實體資料夾
+                let hits = mockUnseen(`${env.fds.fdResult}/a.txt`, code, 2, how) //第1次為確認其為實體資料夾
 
                 let r = await run(env)
-                checkUnseen(hits, isKeep)
+                checkUnseen(hits)
                 assert.deepEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')] }))
                 assert.deepEqual(r.evsAll.map((v) => [v.event, v.msg, v.code]), [['proc-remove-callfun-remove', 'can not delete the result folder', codeExp]])
                 assert.deepEqual(snap(env), before)
@@ -598,7 +610,7 @@ describe('fsState', function() {
                 assert.deepEqual(readFiles(env.fds.fdResult), [['b.txt/b.txt', 'b-v1']])
             })
 
-            it(`搬移階段: 移除未處理成功之新增檔時讀不到其狀態(${desc}), 記錄錯誤且不同步, 該檔不得進入儲存區; 下輪仍判為新增而重試`, async () => {
+            it(`搬移階段: 移除未處理成功之新增檔時${desc}, 記錄錯誤且不同步, 該檔不得進入儲存區; 下輪仍判為新增而重試`, async () => {
                 let env = await start(`unRestore_${tag}`, [['a.txt', 'a-v1']])
                 await run(env)
                 env.setFiles([['a.txt', 'a-v1'], ['n.txt', 'n-v1']])
@@ -606,9 +618,9 @@ describe('fsState', function() {
                 let hits = null
 
                 let r = await run(env, { funAdd: failFun }, atMoveStart(() => {
-                    hits = mockUnseen(`${env.fds.fdDwStorageTemp}/n.txt`, code, 1, isKeep)
+                    hits = mockUnseen(`${env.fds.fdDwStorageTemp}/n.txt`, code, 1, how)
                 }))
-                checkUnseen(hits, isKeep)
+                checkUnseen(hits)
                 assert.deepEqual(r.res, resOf({ failed: [failedOf('add', 'n.txt')] }))
                 assert.deepEqual(moveErrors(r), [[msgRestore, codeExp]])
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), storage)
@@ -619,7 +631,7 @@ describe('fsState', function() {
                 assert.deepEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v1'], ['n.txt/n.txt', 'n-v1']])
             })
 
-            it(`搬移階段: 補回刪除失敗之檔前移除占位新檔時讀不到其狀態(${desc}), 記錄錯誤且不同步, 舊檔保留原名; 下輪刪除與新增皆重試(Windows)`, async function() {
+            it(`搬移階段: 補回刪除失敗之檔前移除占位新檔時${desc}, 記錄錯誤且不同步, 舊檔保留原名; 下輪刪除與新增皆重試(Windows)`, async function() {
                 if (!isWin) {
                     this.skip() //僅大小寫不同於非Windows為兩個檔, 無占位之新檔
                 }
@@ -630,9 +642,9 @@ describe('fsState', function() {
                 let hits = null
 
                 let r = await run(env, { funRemove: failFun }, atMoveStart(() => {
-                    hits = mockUnseen(`${env.fds.fdDwStorageTemp}/Data.txt`, code, 2, isKeep) //第1次為判定有無占位之新檔
+                    hits = mockUnseen(`${env.fds.fdDwStorageTemp}/Data.txt`, code, 2, how) //第1次為判定有無占位之新檔
                 }))
-                checkUnseen(hits, isKeep)
+                checkUnseen(hits)
                 assert.deepEqual(moveErrors(r), [[msgRestore, codeExp]])
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), storage)
 
@@ -641,7 +653,7 @@ describe('fsState', function() {
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v2'], ['z.txt', 'z-v1']])
             })
 
-            it(`downloadFiles: 起手清空時讀不到fdDwStorageTemp之狀態(${desc}), 整輪失敗, 前輪留下之檔不得當成下載成果; 下次成功`, async () => {
+            it(`downloadFiles: 起手清空fdDwStorageTemp時${desc}, 整輪失敗, 前輪留下之檔不得當成下載成果; 下次成功`, async () => {
                 let env = await start(`unStart_${tag}`, [['a.txt', 'a-v1']])
                 let fd = env.fds.fdDwStorageTemp
                 fs.writeFileSync(`${fd}/stale.txt`, 'stale', 'utf8')
@@ -653,12 +665,12 @@ describe('fsState', function() {
                     srLog: {
                         info: (v) => {
                             if (v.event === 'core' && v.msg === 'start...') {
-                                hits = mockUnseen(fd, code, 1, isKeep)
+                                hits = mockUnseen(fd, code, 1, how)
                             }
                         },
                     },
                 }).then((v) => v.files.map((f) => f.name), (err) => [err.message, err.code])
-                checkUnseen(hits, isKeep)
+                checkUnseen(hits)
                 assert.deepEqual(r, [msgCleanTemp, codeExp])
 
                 let r2 = await downloadFiles(env.st, fd, opt)
@@ -666,7 +678,7 @@ describe('fsState', function() {
                 assert.deepEqual(readFiles(fd), [['a.txt', 'a-v1']])
             })
 
-            it(`downloadFiles: 整輪失敗後之清空讀不到fdDwStorageTemp之狀態(${desc}), 記錄cleanTemp之錯誤(不含路徑)而不取代原錯誤; 下次成功`, async () => {
+            it(`downloadFiles: 整輪失敗後清空fdDwStorageTemp時${desc}, 記錄cleanTemp之錯誤(不含路徑)而不取代原錯誤; 下次成功`, async () => {
                 let env = await start(`unFail_${tag}`, [['a.txt', 'a-v1']])
                 env.srv.setFault({ virtual: [{ name: 'v.txt', content: 'v', fail: true }, { name: 'w.txt', content: 'w' }] })
                 let fd = env.fds.fdDwStorageTemp
@@ -686,14 +698,14 @@ describe('fsState', function() {
                         error: (v) => {
                             errs.push(v)
                             if (v.event === 'core') {
-                                hits = mockUnseen(fd, code, 1, isKeep)
+                                hits = mockUnseen(fd, code, 1, how)
                             }
                         },
                     },
                 }).then(() => null, (e) => e)
-                checkUnseen(hits, isKeep)
+                checkUnseen(hits)
                 assert.ok(String(err && err.message ? err.message : err).startsWith('ftpConn: '), '原錯誤為重新連線失敗')
-                assert.deepEqual(errs.filter((v) => v.event === 'cleanTemp'), [{ event: 'cleanTemp', msg: isKeep ? `operation failed (code ${code})` : 'items still exist in the folder' }])
+                assert.deepEqual(errs.filter((v) => v.event === 'cleanTemp'), [{ event: 'cleanTemp', msg: how === 'noop' ? 'items still exist in the folder' : `operation failed (code ${code})` }])
                 assert.deepEqual(readFiles(fd), [['a.txt', 'a-v1']])
 
                 env.srv.setFault({ denyAuth: false, virtual: [] })
@@ -701,7 +713,7 @@ describe('fsState', function() {
                 assert.deepEqual(r2.files.map((v) => v.name), ['a.txt'])
             })
 
-            it(`預設funDownload: 清空fdDwAttime時讀不到其狀態(${desc}), 取消本輪且既有資料不變, 舊hash檔不得隨之更新進fdDwCurrent; 下輪成功`, async () => {
+            it(`預設funDownload: 清空fdDwAttime時${desc}, 取消本輪且既有資料不變, 舊hash檔不得隨之更新進fdDwCurrent; 下輪成功`, async () => {
                 let env = await start(`unAttime_${tag}`, [['a.txt', 'a-v1'], ['b.txt', 'b-v1']])
                 await run(env)
                 env.setFiles([['a.txt', 'a-v2']])
@@ -710,10 +722,10 @@ describe('fsState', function() {
 
                 let r = await run(env, {}, (v) => {
                     if (v.event === 'getVfps' && v.msg === 'done') { //下載完成而尚未計算hash
-                        hits = mockUnseen(env.fds.fdDwAttime, code, 1, isKeep)
+                        hits = mockUnseen(env.fds.fdDwAttime, code, 1, how)
                     }
                 })
-                checkUnseen(hits, isKeep)
+                checkUnseen(hits)
                 checkCanceled(env, r, before, msgCleanAttime)
                 assert.deepEqual(r.evsAll.map((v) => v.code), [codeExp])
 
@@ -724,7 +736,7 @@ describe('fsState', function() {
 
             for (let isCancel of [false, true]) {
 
-                it(`搬移階段: ${isCancel ? '本輪取消時' : '搬移後'}清空fdDwStorageTemp時讀不到其狀態(${desc}), 記錄錯誤而非回報完成; 下輪下載前再清空`, async () => {
+                it(`搬移階段: ${isCancel ? '本輪取消時' : '搬移後'}清空fdDwStorageTemp時${desc}, 記錄錯誤而非回報完成; 下輪下載前再清空`, async () => {
                     let env = await start(`unTemp_${isCancel}_${tag}`, [['a.txt', 'a-v1']])
                     let opt = { useExpandOnOldFiles: true }
                     if (isCancel) {
@@ -733,9 +745,9 @@ describe('fsState', function() {
                     let hits = null
 
                     let r = await run(env, opt, atMoveStart(() => {
-                        hits = mockUnseen(env.fds.fdDwStorageTemp, code, 1, isKeep)
+                        hits = mockUnseen(env.fds.fdDwStorageTemp, code, 1, how)
                     }))
-                    checkUnseen(hits, isKeep)
+                    checkUnseen(hits)
                     assert.deepEqual(r.res, isCancel ? resOf({ msgCancel: 'no difference' }) : resOf({ add: ['a.txt'] }))
                     assert.deepEqual(moveErrors(r), [[msgCleanTemp, codeExp]])
                     assert.deepEqual(r.infos.filter((v) => v.event === 'move-files-to-storage' && v.msg === 'done'), [])
@@ -795,10 +807,10 @@ describe('fsState', function() {
             }
         }
 
-        //刪除本身成功而確認時讀不到(取狀態、列舉各依方式)
+        //刪除本身成功而確認時讀不到(取狀態、列舉各依方式): 刪除前之次數為wsemi所定, 為標的仍在時對其取狀態(列舉)之次數
         let msgs = []
         for (let code of codes) {
-            for (let [how, fp, name, nth] of [['file', `${fd}/b.txt`, 'lstatSync', 3], ['folder', `${fd}/sub`, 'lstatSync', 3], ['items', fd, 'readdirSync', 2]]) {
+            for (let [how, fp, name, nth] of [['file', `${fd}/b.txt`, 'lstatSync', 2], ['folder', `${fd}/sub`, 'lstatSync', 2], ['items', fd, 'readdirSync', 2]]) {
                 put()
                 let m = mockFs(name, fp, code, 1, nth - 1)
                 mocks.push(m)
@@ -806,6 +818,7 @@ describe('fsState', function() {
                 restoreAll()
                 assert.equal(m.hit(), 1, `替身須實際被呼叫(${how})`)
                 assert.equal(r.error.code, code, how)
+                assert.ok(how === 'items' ? readFiles(fd).length === 0 : !fs.existsSync(fp), `前提: 標的已刪除(${how})`)
                 msgs.push(r.error.message)
             }
         }
@@ -960,7 +973,7 @@ describe('fsState', function() {
         }
     })
 
-    it('接線: src內有無檔案之判定皆經readIsFile(WDwdataFtp 5處、downloadFiles 1處), 不得出現fsIsFile; 資料夾判定fsIsFolder僅WDwdataFtp 3處; 刪除與清空皆經removeAndChk(WDwdataFtp 6處、downloadFiles 2處)', () => {
+    it('接線: src內有無檔案之判定皆經readIsFile(WDwdataFtp 5處、downloadFiles 1處), 不得出現fsIsFile; 資料夾判定fsIsFolder僅WDwdataFtp 3處; 刪除與清空皆經removeAndChk(WDwdataFtp 7處、downloadFiles 2處)', () => {
         //strip, 去除整列註解, 只比對程式碼
         let strip = (s) => s.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
         let count = (code, re) => [...code.matchAll(re)].length
@@ -981,7 +994,7 @@ describe('fsState', function() {
             }
         }
         assert.deepEqual(nums, {
-            'WDwdataFtp.mjs': [5, 3, 0, 1, 6, 1], //直接呼叫之刪除1處: writeResult失敗時清除暫存檔(不取代原錯誤)
+            'WDwdataFtp.mjs': [5, 3, 0, 1, 7, 1], //直接呼叫之刪除1處: writeResult失敗時清除暫存檔(不取代原錯誤)
             'downloadFiles.mjs': [1, 0, 0, 0, 2, 1], //直接呼叫之刪除1處: removeResidue(其後以isResidueLeft確認並重試)
             'readIsFile.mjs': [0, 0, 1, 1, 0, 0],
             'removeAndChk.mjs': [0, 0, 0, 2, 0, 0],

@@ -54,7 +54,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  * 預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為`fdResult/<id>`內之暫存檔，再改名取代`<id>`(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
  * 寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；`fdResult/<id>`為連結資料夾，或`<id>/<id>`位置為資料夾者，該項失敗
  *
- * 主鍵值(檔名)用於組本機路徑前檢查(wsemi之isFileName與isPathInside)：字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不含冒號、< > " | ? *與控制字元(0x01～0x1F)，且組出之路徑嚴格位於該資料夾內；
+ * 主鍵值(檔名)用於組本機路徑前檢查(wsemi之isFileName與isPathInside)：字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不含冒號、< > " | ? *與控制字元(0x01～0x1F)，尾端不為點或空白，且不為保留裝置名(CON、NUL、COM1等，含加副檔名者)，且組出之路徑嚴格位於該資料夾內；
  * 不合者預設funAdd、funModify、funRemove拋固定訊息使該項列失敗，其他項照常；例外：主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者，於比對階段取消該輪，不列入failed(w-data-scheduler之行為，msgCancel為'error at proc-compare')；儲存與暫存資料夾之既有檔照原名操作(非Windows含反斜線之舊檔名亦可)，但不跳出該資料夾
  *
  * 檔名僅大小寫不同於前輪者(不分大小寫之檔案系統如Windows，是否同一本機檔由檔案系統認定)：增量模式沿用本機既有檔名為id(下載檔一併改名，被占用時重試，仍失敗則取消本輪；srLog.info記keep-local-name)，故只於內容變更時處理；
@@ -62,7 +62,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  *
  * 下載階段：逐檔下載，某檔失敗時重新連線後重試(opt.retry)，重試用盡之檔不視為整輪失敗，僅不納入本輪新下載檔案(全量模式沿用fdDwStorage內前次檔案，視為未變更，不會被當成已刪除；讀不到有無前次檔案者取消該輪)；連線、ls失敗或全部檔案皆失敗則取消該輪，詳見downloadFiles
  *
- * 伺服器回報之名稱不能原樣存為本機檔名者(判準見downloadFiles)不下載、不寫入任何檔；全量模式下fdDwStorage第1層若有指向同一本機檔之前次檔案(Windows檔名不分大小寫，其他平台須完全相同)，同樣沿用之(視為未變更)
+ * 伺服器回報之名稱不能原樣存為本機檔名者(判準見downloadFiles)不下載、不寫入任何檔；全量模式下fdDwStorage第1層若有指向同一本機檔之前次檔案(Windows檔名不分大小寫，其他平台須完全相同)，同樣沿用之(視為未變更)。Windows上fdDwStorage內既有而名稱為保留裝置名或尾端為點或空白之檔(舊版寫入)不能複製進fdDwStorageTemp：全量模式下須沿用、還原或補回此類檔時留在原處不動，不取消該輪，其他檔照常；伺服器不再列出者，預設funRemove使該項每輪列失敗並保留該檔，須自行刪除該檔與fdResult內之同名資料夾
  *
  * 主階段(funAdd、funModify、funRemove)逐項處理，某項拋錯或reject不中止本輪，其餘項照常處理(w-data-scheduler 1.0.77起)。是否處理成功以排程器交來之本輪結果success為準(與w-dwdata-builder更新fdDwCurrent一致)：未列於success之新增/變更檔不會搬入fdDwStorage，未列於success之刪除檔不會自fdDwStorage移除，含處理失敗者，以及函數成功而其後排程器之任務狀態更新失敗者(列於failed，msg為'failed to update task state')；下輪比對仍有差異而再處理，故為至少一次語意，funAdd、funModify、funRemove須可重複執行
  *
@@ -420,6 +420,44 @@ let WDwdataFtp = async(st, opt = {}) => {
     //vfpsDw
     let vfpsDw = []
 
+    //namesStay, 全量模式用: fdDwStorage內須保留而名稱不能新建之檔(Windows之保留裝置名與尾端點或空白者), 不複製進fdDwStorageTemp而留在原處, 結束前之鏡像不得刪除(mirrorToStorage)
+    let namesStay = new Set()
+
+    //keepPrev, 使fdDwStorage內之檔fpPrev(名稱name)於結束前之鏡像後仍在: 複製進fdDwStorageTemp, 名稱不能新建者改以其本機實際檔名(id之大小寫可能不同)記於namesStay
+    let keepPrev = (name, fpPrev, fpTemp, msg) => {
+        if (!chkServerName.isCreatable(name)) {
+            namesStay.add(getNameLocal(name))
+            return
+        }
+        chkFsResult(fsCopyFile(fpPrev, fpTemp), msg)
+    }
+
+    //mirrorToStorage, 全量模式: 將fdDwStorageTemp完全同步至fdDwStorage, namesStay內之檔不動
+    let mirrorToStorage = async() => {
+
+        //fsSyncFolder刪除來源沒有之項目且不能指定保留者, 僅於沒有須留在原處之檔時使用
+        if (namesStay.size === 0) {
+            await fsSyncFolder(fdDwStorageTemp, fdDwStorage)
+            return
+        }
+
+        //同fsSyncFolder: 先刪除多出之項目, 再寫入內容不同之檔(兩資料夾皆只用第1層之檔案)
+        let kpTemp = cvLtdtToKp(await treeFolderAndGetFilesHash(fdDwStorageTemp))
+        let kpStorage = cvLtdtToKp(await treeFolderAndGetFilesHash(fdDwStorage))
+        each(fsTreeFolder(fdDwStorage, { levelLimit: 1 }), (v) => {
+            if (!v.isFolder && (kpTemp.has(v.name) || namesStay.has(v.name))) {
+                return
+            }
+            chkFsResult(removeAndChk(v.isFolder ? 'folder' : 'file', v.path), `can not remove an item in fdDwStorage`)
+        })
+        for (let [name, hash] of kpTemp) {
+            if (kpStorage.get(name) !== hash) {
+                chkFsResult(fsCopyFile(path.join(fdDwStorageTemp, name), path.join(fdDwStorage, name)), `can not copy a downloaded file to fdDwStorage`)
+            }
+        }
+
+    }
+
     //funDownloadDef
     let funDownloadDef = async() => {
 
@@ -445,7 +483,7 @@ let WDwdataFtp = async(st, opt = {}) => {
                     return
                 }
                 if (readIsFile(fpPrev)) {
-                    chkFsResult(fsCopyFile(fpPrev, fpTemp), `can not keep the previous file in fdDwStorageTemp`)
+                    keepPrev(name, fpPrev, fpTemp, `can not keep the previous file in fdDwStorageTemp`)
                     srLogInfo({ event: 'keep-previous-file', name, msg: 'done' })
                 }
             })
@@ -459,7 +497,7 @@ let WDwdataFtp = async(st, opt = {}) => {
                 if (!namesKeep.has(v.name) || fpTemp === null) {
                     return
                 }
-                chkFsResult(fsCopyFile(v.path, fpTemp), `can not keep the previous file in fdDwStorageTemp`)
+                keepPrev(v.name, v.path, fpTemp, `can not keep the previous file in fdDwStorageTemp`)
             })
             if (namesKeep.size > 0) {
                 srLogInfo({ event: 'keep-previous-file', num: namesKeep.size, msg: 'done' })
@@ -495,8 +533,13 @@ let WDwdataFtp = async(st, opt = {}) => {
         }
         else {
 
-            //當前下載檔案為全部檔案, 各檔案計算hash值皆須為新hash
-            ltdtHashNew = ltdtHashNewTemp
+            //留在fdDwStorage原處之前次檔案, 以其現有內容計算hash併入清單, 否則會被視為已刪除
+            let ltdtHashStay = await getFilesHash(map([...namesStay], (name) => {
+                return { name, path: getFpLocal(fdDwStorage, name) }
+            }))
+
+            //當前下載檔案(與留在原處者)為全部檔案, 各檔案計算hash值皆須為新hash
+            ltdtHashNew = [...ltdtHashNewTemp, ...ltdtHashStay]
 
         }
         // console.log('ltdtHashNew', ltdtHashNew)
@@ -510,7 +553,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             //fp
             let fp = getFpItem(fdDwAttime, v.id, extIndex) //v.id雖為檔名但視為id使用, fdDwAttime與fdDwCurrent內檔案皆為對應hash檔案
 
-            //check, 不能作為單一檔名之id不寫檔, 該項由逐項函數列failed
+            //check, 不能作為單一檔名之id不寫檔: 有變更者由逐項函數列failed, 無變更者(fdDwStorage內既有之保留裝置名與尾端點或空白者)不影響本輪
             if (fp === null) {
                 return
             }
@@ -784,9 +827,11 @@ let WDwdataFtp = async(st, opt = {}) => {
                     if (fpPrev === null || fpTemp === null) {
                         return
                     }
-                    let isPrev = readIsFile(fpPrev) && (kpHashCur.has(id) || getNameLocal(id) === id)
-                    let r = isPrev ? fsCopyFile(fpPrev, fpTemp) : removeAndChk('file', fpTemp) //未確實移除者會隨鏡像同步進fdDwStorage, 下輪比對為無差異而永遠不再處理
-                    chkFsResult(r, `can not restore a file in fdDwStorageTemp`)
+                    if (readIsFile(fpPrev) && (kpHashCur.has(id) || getNameLocal(id) === id)) {
+                        keepPrev(id, fpPrev, fpTemp, `can not restore a file in fdDwStorageTemp`)
+                        return
+                    }
+                    chkFsResult(removeAndChk('file', fpTemp), `can not restore a file in fdDwStorageTemp`) //未確實移除者會隨鏡像同步進fdDwStorage, 下輪比對為無差異而永遠不再處理
                 })
 
                 //未處理成功之刪除檔, 自fdDwStorage補回fdDwStorageTemp, 使其後之鏡像同步不刪除之
@@ -801,12 +846,12 @@ let WDwdataFtp = async(st, opt = {}) => {
                         if (readIsFile(fpTemp)) {
                             chkFsResult(removeAndChk('file', fpTemp), `can not restore a file in fdDwStorageTemp`)
                         }
-                        chkFsResult(fsCopyFile(fpPrev, fpTemp), `can not restore a file in fdDwStorageTemp`)
+                        keepPrev(id, fpPrev, fpTemp, `can not restore a file in fdDwStorageTemp`)
                     }
                 })
 
-                //fsSyncFolder, 將fdDwStorageTemp完全同步至fdDwStorage
-                await fsSyncFolder(fdDwStorageTemp, fdDwStorage)
+                //mirrorToStorage, 將fdDwStorageTemp完全同步至fdDwStorage(留在原處者除外)
+                await mirrorToStorage()
 
             }
 

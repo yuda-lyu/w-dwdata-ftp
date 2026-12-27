@@ -7,7 +7,7 @@ import { setup, run, resOf, sortRes, readFiles } from './lib/wdEnv.mjs'
 
 
 //規格(sgud/rule/rulebook.md之R-PK-01):
-//1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號、< > " | ? *與控制字元), 且組出之路徑嚴格位於該資料夾內
+//1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號、< > " | ? *、控制字元、尾端點或空白與保留裝置名), 且組出之路徑嚴格位於該資料夾內
 //2. 不合者: 預設funRemove、funAdd、funModify拋固定訊息(不回顯主鍵值)使該項列failed, 其他項照常處理; 比對索引不寫其檔; 資料夾外與結果夾內其他項目不變
 //3. 儲存與暫存資料夾之既有檔(沿用、搬移、還原)照原名操作, 惟不得跳出該資料夾; 非Windows含反斜線之舊檔名亦可
 //4. 2之例外: 主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者, 於比對階段取消該輪(w-data-scheduler之行為), 不列入failed
@@ -218,7 +218,7 @@ describe('itemKey', function() {
         checkSentinels(env)
     })
 
-    it('尾端為點或空白之主鍵值(及僅由點空白組成者)照原名操作, 不影響名稱相近之他項與資料夾外之檔', async () => {
+    it('尾端為點或空白之主鍵值(及僅由點空白組成者)於Windows列failed, 其他平台照原名操作, 皆不影響名稱相近之他項與資料夾外之檔', async () => {
         let env = await start('literal')
         let ids = ['x', 'x.', 'x ', '.. ', '...']
         let r1 = await run(env, {
@@ -235,8 +235,9 @@ describe('itemKey', function() {
             funDownload: async() => [{ id: 'x', hash: 'h' }],
             funGetCurrent: async() => ids.map((id) => ({ id, hash: 'h' })),
         })
-        assert.deepStrictEqual([...r2.res.success.remove].sort(), ids.filter((id) => id !== 'x').sort())
-        assert.deepStrictEqual(r2.res.failed, [])
+        let idsOdd = ids.filter((id) => id !== 'x').sort()
+        assert.deepStrictEqual([...r2.res.success.remove].sort(), isWin ? [] : idsOdd)
+        assert.deepStrictEqual(sortFailed(r2.res.failed), isWin ? failedBad('remove', idsOdd) : [])
         assert.deepStrictEqual(readFiles(`${env.fds.fdResult}/x`), [['x', 'x-v1']])
         checkSentinels(env)
     })
@@ -262,24 +263,37 @@ describe('itemKey', function() {
         return chkServerName.getFpItem(platform === 'win32' ? 'C:\\a\\r' : '/a/r', name, '', platform, pm) !== null
     }
 
-    it('規則R-PK-01: 主鍵值(字串化)於各平台拒空字串、.、..、含/、反斜線或NUL者, Windows另拒冒號、< > " | ? *與控制字元, 收一般名稱與可照原名操作者', function() {
+    it('規則R-PK-01: 主鍵值(字串化)於各平台拒空字串、.、..、含/、反斜線或NUL者, Windows另拒冒號、< > " | ? *、控制字元、尾端點或空白與保留裝置名, 收一般名稱', function() {
         for (let platform of ['win32', 'linux', 'darwin']) {
             for (let name of ['', '.', '..', 'a/b', '../x', 'a\\b', 'a\u{0000}']) {
                 assert.ok(!acceptItem(name, platform), `${platform}須拒: ${JSON.stringify(name)}`)
             }
-            //尾端點或空白與保留裝置名可照原名操作(不設win32Strict); 非字串之主鍵值先字串化
-            for (let name of ['a.txt', '..name', '.x', 'x..y', 'aux.c', 'x.', 'x ', 'CON', 'nul.txt', '...', '.. ', 'del\u{007F}', 'a#&+=@!,[]{}()^`', 5, undefined, null]) {
+            //非字串之主鍵值先字串化
+            for (let name of ['a.txt', '..name', '.x', 'x..y', 'del\u{007F}', 'a#&+=@!,[]{}()^`', 5, undefined, null]) {
                 assert.ok(acceptItem(name, platform), `${platform}須收: ${JSON.stringify(name) || String(name)}`)
             }
         }
-        let winOnly = ['ab:cd', 'C:', 'x:y:z', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', '?', '*', ...Array.from({ length: 31 }, (_, i) => `a${String.fromCharCode(i + 1)}b`)]
+        //尾端點或空白與保留裝置名(含加副檔名者)僅Windows拒(win32Strict, 同伺服器檔名)
+        let winOnly = ['aux.c', 'x.', 'x ', 'CON', 'nul.txt', '...', '.. ', 'ab:cd', 'C:', 'x:y:z', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', '?', '*', ...Array.from({ length: 31 }, (_, i) => `a${String.fromCharCode(i + 1)}b`)]
         for (let name of winOnly) {
             assert.ok(!acceptItem(name, 'win32'), `win32須拒: ${JSON.stringify(name)}`)
             assert.ok(acceptItem(name, 'linux') && acceptItem(name, 'darwin'), `非Windows須收: ${JSON.stringify(name)}`)
         }
     })
 
-    it('規則R-PK-01: isLocalName於Windows判定同主鍵值(惟須為字串), 其他平台另收含反斜線之舊檔名且不套Windows字元限制', function() {
+    it('規則R-PK-01: isCreatable於Windows拒尾端點或空白與保留裝置名(既有此類檔仍為isLocalName所收), 其他平台不拒', function() {
+        let { isCreatable, isLocalName } = chkServerName
+        for (let name of ['aux.c', 'x.', 'x ', 'CON', 'nul.txt', '...']) {
+            assert.ok(!isCreatable(name, 'win32') && isLocalName(name, 'win32'), `win32須拒而為既有檔所收: ${JSON.stringify(name)}`)
+            assert.ok(isCreatable(name, 'linux') && isCreatable(name, 'darwin'), `非Windows須收: ${JSON.stringify(name)}`)
+        }
+        for (let name of ['a.txt', '..name', 'x..y']) {
+            assert.ok(isCreatable(name, 'win32') && isCreatable(name, 'linux'), `各平台須收: ${name}`)
+        }
+        assert.ok(isCreatable('a\\b', 'linux'), '非Windows含反斜線之舊檔名照常複製')
+    })
+
+    it('規則R-PK-01: isLocalName於Windows不拒尾端點或空白與保留裝置名(且須為字串), 其他平台另收含反斜線之舊檔名且不套Windows字元限制', function() {
         let { isLocalName } = chkServerName
         for (let name of ['', '.', '..', 'a/b', '../x', 'a\u{0000}', undefined, null, 5, true, ['a']]) {
             assert.ok(!isLocalName(name, 'win32') && !isLocalName(name, 'linux'), `須拒: ${JSON.stringify(name) || String(name)}`)

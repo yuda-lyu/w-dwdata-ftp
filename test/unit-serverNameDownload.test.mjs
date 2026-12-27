@@ -465,6 +465,126 @@ describe('serverNameDownload', function() {
         assert.deepStrictEqual(r.logs.filter((v) => v.event === 'keep-previous-file'), [{ type: 'info', event: 'keep-previous-file', num: 2, msg: 'done' }])
     })
 
+    //prepOdd, fdDwStorage內有舊版寫入之Windows保留名與尾端點之檔(wsemi已不建立此類檔, 不能複製進fdDwStorageTemp), 另有本輪變更之a1.txt與伺服器未列之gone.txt
+    let prepOdd = async(tag, names) => {
+        let env = await setup(tag, 'SFTP', { files: { 'a1.txt': 'real-a1-changed' } })
+        let fdsW = fdsOfW(env)
+        w.fsCreateFolder(`${fdsW.fdDwStorage}/sub`)
+        for (let [name, c] of [['a1.txt', 'real-a1'], ['same.txt', 'real-same'], ['gone.txt', 'prev-gone'], ['sub/nul.txt', 'prev-nested'], ...names.map((name) => [name, `prev-${name}`])]) {
+            fs.writeFileSync(path.resolve(`${fdsW.fdDwStorage}/${name}`), c, 'utf8')
+        }
+        fs.writeFileSync(`${env.fdSbx}/srv/same.txt`, 'real-same', 'utf8')
+        return { env, fdsW }
+    }
+
+    //checkOdd, 一輪未取消且搬移完成: 一般檔照常更新與移除, names各檔內容不變
+    let checkOdd = (fdsW, r, names) => {
+        assert.deepStrictEqual(r.res.msgCancel, '')
+        assert.deepStrictEqual(r.logs.filter((v) => v.event === 'move-files-to-storage' && (v.type === 'error' || v.msg === 'done')).map((v) => [v.type, v.msg]), [['info', 'done']])
+        let exp = { 'a1.txt': 'real-a1-changed', 'same.txt': 'real-same', ..._.fromPairs(names.map((name) => [name, `prev-${name}`])) }
+        assert.deepStrictEqual(digestFirst(fdsW.fdDwStorage), _.mapValues(exp, (c) => md5(Buffer.from(c))))
+        assert.ok(!fs.existsSync(`${fdsW.fdDwStorage}/sub`), 'fdDwStorage內之子資料夾照鏡像移除')
+        assert.deepStrictEqual(fs.readdirSync(fdsW.fdDwStorageTemp), [])
+    }
+
+    it('規則R-SN-05: 全量模式, 名稱被拒而前次檔案為保留裝置名或尾端點者留在原處, 不取消本輪亦不視為刪除, 其他檔照常; 下輪為無差異(Windows)', async function() {
+        if (!isWin) {
+            this.skip() //非Windows收保留名
+        }
+        let names = ['CON', 'dot.txt.']
+        let { env, fdsW } = await prepOdd('wd_odd_keep', names)
+        env.srv.setFault({ virtual: [virtualOf('con'), virtualOf('DOT.TXT.')] })
+
+        let r = await runRound(env, fdsW)
+        assert.deepStrictEqual(r.ids, { add: [], modify: ['a1.txt'], remove: ['gone.txt', 'sub'] })
+        checkOdd(fdsW, r, names)
+        assert.deepStrictEqual(r.logs.filter((v) => v.event === 'keep-previous-file'), [{ type: 'info', event: 'keep-previous-file', num: 2, msg: 'done' }])
+        assert.deepStrictEqual(r.logs.filter((v) => v.type === 'error').map((v) => v.msg), [msgName], '失敗紀錄為名稱被拒')
+
+        let r2 = await runRound(env, fdsW)
+        assert.deepStrictEqual(r2.ids, { add: [], modify: [], remove: [] })
+        assert.deepStrictEqual(r2.res.msgCancel, 'no difference')
+    })
+
+    it('規則R-PK-01: 全量模式, 伺服器不再列出保留裝置名或尾端點之前次檔案者, 預設funRemove使該項列failed而保留本機檔, 其他檔照常(每輪); 自給funRemove成功者照常刪除(Windows)', async function() {
+        if (!isWin) {
+            this.skip() //非Windows收保留名
+        }
+        let names = ['CON', 'dot.txt.']
+        let { env, fdsW } = await prepOdd('wd_odd_remove', names)
+        let msgKey = 'invalid primary key: must be a single file name inside the folder'
+        let failedOf = (r) => _.sortBy(r.res.failed.map((v) => [v.id, v.mode]), 0)
+        let msgsOf = (r) => r.logs.filter((v) => v.type === 'error').map((v) => [v.event, v.msg])
+        let msgsExp = names.map(() => ['proc-remove-callfun-remove', msgKey])
+
+        let r = await runRound(env, fdsW, { funRemove: null })
+        assert.deepStrictEqual(failedOf(r), names.map((id) => [id, 'remove']))
+        assert.deepStrictEqual(msgsOf(r), msgsExp)
+        assert.deepStrictEqual([r.res.success.modify, r.res.success.remove], [['a1.txt'], ['gone.txt', 'sub']])
+        checkOdd(fdsW, r, names)
+
+        //其後每輪皆再列失敗, 不影響其他檔
+        fs.writeFileSync(`${env.fdSbx}/srv/b1.txt`, 'real-b1', 'utf8')
+        let r2 = await runRound(env, fdsW, { funRemove: null })
+        assert.deepStrictEqual(failedOf(r2), names.map((id) => [id, 'remove']))
+        assert.deepStrictEqual(msgsOf(r2), msgsExp)
+        assert.deepStrictEqual(r2.res.success.add, ['b1.txt'])
+        assert.deepStrictEqual(Object.keys(digestFirst(fdsW.fdDwStorage)).sort(), ['CON', 'a1.txt', 'b1.txt', 'dot.txt.', 'same.txt'])
+
+        let r3 = await runRound(env, fdsW)
+        assert.deepStrictEqual([r3.ids.remove.sort(), r3.res.failed], [names, []])
+        assert.deepStrictEqual(Object.keys(digestFirst(fdsW.fdDwStorage)).sort(), ['a1.txt', 'b1.txt', 'same.txt'])
+    })
+
+    it('規則R-PK-01: 全量模式, 保留裝置名之前次檔案列為變更而處理失敗者保留本機檔(id僅大小寫不同者亦同), 其他檔照常(Windows)', async function() {
+        if (!isWin) {
+            this.skip() //非Windows收保留名
+        }
+        let { env, fdsW } = await prepOdd('wd_odd_modify', ['CON'])
+        env.srv.setFault({ virtual: [virtualOf('CON')] })
+        let current = ['a1.txt', 'same.txt', 'CON'].map((id) => ({ id, hash: id === 'same.txt' ? md5(Buffer.from('real-same')) : 'old' }))
+
+        let r = await runRound(env, fdsW, { funGetCurrent: async() => current, funModify: null })
+        assert.deepStrictEqual(r.res.failed.map((v) => [v.id, v.mode]), [['CON', 'modify']])
+        assert.deepStrictEqual(r.res.success.modify, ['a1.txt'])
+        checkOdd(fdsW, r, ['CON'])
+
+        //比對基準之id為con(自給), 本機檔為CON: 刪除失敗時保留者為本機檔
+        env.srv.setFault({ virtual: [] })
+        let r2 = await runRound(env, fdsW, { funGetCurrent: async() => [{ id: 'con', hash: 'x' }], funRemove: null })
+        assert.deepStrictEqual(r2.res.failed.map((v) => [v.id, v.mode]), [['con', 'remove']])
+        checkOdd(fdsW, r2, ['CON'])
+    })
+
+    it('規則R-WD-01: 全量模式, 下載失敗之檔於本機之實際檔名為尾端點者留在原處而不取消本輪(替身令實際檔名如此, 如8.3短名)(Windows)', async function() {
+        if (!isWin) {
+            this.skip()
+        }
+        let { env, fdsW } = await prepOdd('wd_odd_fail', ['v.txt', 'v.txt.'])
+        env.srv.setFault({ virtual: [virtualOf('v.txt', { fail: true })] })
+        let fpV = path.resolve(`${fdsW.fdDwStorage}/v.txt`)
+        let hit = 0
+        let ori = fs.realpathSync.native
+        let m = mock.method(fs.realpathSync, 'native', function(...args) {
+            if (typeof args[0] === 'string' && path.resolve(args[0]) === fpV) {
+                hit++
+                return `${fpV}.`
+            }
+            return ori.apply(this, args)
+        })
+        let r = null
+        try {
+            r = await runRound(env, fdsW)
+        }
+        finally {
+            m.mock.restore()
+        }
+        assert.ok(hit > 0, '替身須實際被呼叫')
+        assert.deepStrictEqual(r.ids.remove.sort(), ['gone.txt', 'sub', 'v.txt'])
+        checkOdd(fdsW, r, ['v.txt.'])
+        assert.deepStrictEqual(r.logs.filter((v) => v.event === 'keep-previous-file'), [{ type: 'info', event: 'keep-previous-file', name: 'v.txt.', msg: 'done' }])
+    })
+
     it('WDwdataFtp(SFTP, 增量模式): 名稱被拒之檔不沿用亦不影響累積之既有檔', async function() {
         let env = await setup('wd_inc_keep', 'SFTP', { files: { 'a1.txt': 'real-a1', 'kept.txt': 'real-kept-v1' } })
         let fdsW = fdsOfW(env)

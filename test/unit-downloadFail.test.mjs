@@ -1293,10 +1293,10 @@ describe('downloadFail', function() {
 
         //對照組: 文字非帳密時原樣出現
         let tc = 'local fs error of other-text-9'
-        assert.strict.deepEqual(await run('mvc_ftp', tc), [`Error: ${tc}`])
+        assert.strict.deepEqual(await run('mvc_ftp', tc), [tc])
 
         //R-WD-05
-        assert.strict.deepEqual(await run('mv_ftp', `local fs error of ${usr} ${pwSecret}`), ['Error: local fs error of *** ***'])
+        assert.strict.deepEqual(await run('mv_ftp', `local fs error of ${usr} ${pwSecret}`), ['local fs error of *** ***'])
     })
 
     //runRound, 以WDwdataFtp執行一輪, 回傳change事件(濾除執行時間欄位)、srLog收到之info、warn與error紀錄, 及end事件監聽函數收到之本輪結果

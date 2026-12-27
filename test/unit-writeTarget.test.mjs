@@ -173,25 +173,49 @@ describe('writeTarget', function() {
 
     }
 
-    //對照: 只拒純空白, 名稱含空白者為有效路徑且不修剪(整串首尾帶空白者, 所建之資料夾名稱亦帶首尾空白)
-    it('WDwdataFtp: 資料夾名稱含空白(非純空白, 含首尾帶空白者)為有效路徑, 不修剪, 照常運作', async function() {
+    //對照: 只拒純空白, 名稱含空白者為有效路徑且不修剪(整串開頭帶空白者, 所建之資料夾名稱亦帶開頭空白); 尾端帶空白者於Windows建不出, 見下一案
+    it('WDwdataFtp: 資料夾名稱含空白(非純空白, 含開頭帶空白者)為有效路徑, 不修剪, 照常運作', async function() {
         let env = await setup(`${root}/spaceName`, { files: [['a.txt', 'x']] })
         try {
-            let r = await run(env, { fdDwStorage: ' dw storage ', fdResult: './fd result' })
+            let r = await run(env, { fdDwStorage: ' dw storage', fdResult: './fd result' })
             assert.strict.deepEqual({
                 res: r.res,
                 names: fs.readdirSync(dirCwd).sort(), //其餘夾皆在沙盒之他處
-                storage: readFiles(`${dirCwd}/ dw storage `),
+                storage: readFiles(`${dirCwd}/ dw storage`),
                 result: readFiles(`${dirCwd}/fd result`),
             }, {
                 res: { success: { add: ['a.txt'], modify: [], remove: [] }, failed: [], msgCancel: '' },
-                names: [' dw storage ', 'fd result'],
+                names: [' dw storage', 'fd result'],
                 storage: [['a.txt', 'x']],
                 result: [['a.txt/a.txt', 'x']],
             })
         }
         finally {
             await env.clean()
+        }
+    })
+
+    it('WDwdataFtp: 資料夾名稱尾端為空白或點, 或為保留裝置名者, 該輪失敗而不建立該資料夾(Windows)', async function() {
+        if (process.platform !== 'win32') {
+            this.skip() //其他平台為合法名稱
+        }
+        for (let name of [' dw storage ', 'dwStorage.', 'nul']) {
+            let env = await setup(`${root}/badName`, { files: [['a.txt', 'x']] })
+            try {
+                let r = await run(env, { fdDwStorage: name, fdResult: './fd result' })
+                assert.strict.deepEqual({
+                    res: r.res,
+                    errors: r.errors.map((v) => [v.event, v.code]),
+                    names: fs.readdirSync(dirCwd).sort(),
+                }, {
+                    res: { success: { add: [], modify: [], remove: [] }, failed: [], msgCancel: 'error at proc-callfun-getCurrent' },
+                    errors: [['proc-callfun-getCurrent', 'ENOENT']],
+                    names: ['fd result'],
+                }, name)
+            }
+            finally {
+                await env.clean()
+            }
         }
     })
 

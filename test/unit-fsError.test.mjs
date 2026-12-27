@@ -263,20 +263,21 @@ describe('fsError', function() {
 
     it('預設funDownload沿用名稱被拒者之前次檔案時複製失敗, 取消本輪且fdDwStorage不變(Windows)', async function() {
         if (!isWin) {
-            this.skip() //非Windows不拒保留名
+            this.skip() //非Windows不拒僅大小寫不同之名稱
         }
+        //以僅大小寫不同而皆被拒之名稱驗: 保留裝置名等不能新建者留在原處, 不複製
         let env = await start('keepRejectedFail', [['a.txt', 'a-v1']])
         await run(env)
-        fs.writeFileSync(path.resolve(`${env.fds.fdDwStorage}/aux.c`), 'prev-aux', 'utf8')
+        fs.writeFileSync(path.resolve(`${env.fds.fdDwStorage}/k.txt`), 'prev-k', 'utf8')
         env.setFiles([['a.txt', 'a-v2']])
-        env.srv.setFault({ virtual: [{ name: 'aux.c', content: 'new-aux' }] })
-        let m = mockFail('copyFileSync', `${env.fds.fdDwStorage}/aux.c`, 'EPERM')
+        env.srv.setFault({ virtual: [{ name: 'k.txt', content: 'new-k1' }, { name: 'K.TXT', content: 'new-k2' }] })
+        let m = mockFail('copyFileSync', `${env.fds.fdDwStorage}/k.txt`, 'EPERM')
 
         let r = await run(env)
         assert.ok(m.hit() >= 1, '替身須實際被呼叫')
         assert.deepStrictEqual(r.res, resOf({ msgCancel: 'error at proc-callfun-download' }))
         assert.deepStrictEqual(r.evs, [{ event: 'proc-callfun-download', msg: msgKeep }])
-        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1'], ['aux.c', 'prev-aux']])
+        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1'], ['k.txt', 'prev-k']])
     })
 
     it('預設funRemove刪除結果夾失敗時該項failed(固定訊息), 他項照常; 排除後下輪刪除成功', async () => {
