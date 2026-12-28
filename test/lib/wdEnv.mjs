@@ -117,9 +117,15 @@ let run = async(env, opt = {}, onInfo = null) => {
 }
 
 
-//resOf, 本輪結果之預期內容
-let resOf = ({ add = [], modify = [], remove = [], failed = [], msgCancel = '' } = {}) => {
-    return { success: { add, modify, remove }, failed, msgCancel }
+//resOf, 本輪結果之預期內容; compare為比對所得之筆數: 新增、變更、刪除各為本案所列成功與失敗項之合計, same為未變更之筆數(由各案明給);
+//未完成比對而取消之輪compare為null, 'no difference'為比對完成後之取消, 仍有筆數
+let resOf = ({ add = [], modify = [], remove = [], failed = [], msgCancel = '', same = 0 } = {}) => {
+    let num = (mode, ids) => ids.length + failed.filter((v) => v.mode === mode).length
+    let compare = null
+    if (msgCancel === '' || msgCancel === 'no difference') {
+        compare = { numRemove: num('remove', remove), numAdd: num('add', add), numModify: num('modify', modify), numSame: same }
+    }
+    return { success: { add, modify, remove }, failed, msgCancel, compare }
 }
 
 
@@ -141,6 +147,7 @@ let sortRes = (res) => {
         },
         failed: res.failed,
         msgCancel: res.msgCancel,
+        compare: res.compare,
     }
 }
 

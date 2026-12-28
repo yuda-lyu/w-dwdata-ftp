@@ -100,7 +100,7 @@ describe('fsError', function() {
 
         m.restore()
         let r2 = await run(env)
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: ['a.txt'] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: ['a.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v1'], ['b.txt/b.txt', 'b-v1']])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1'], ['b.txt', 'b-v1']])
         assert.deepStrictEqual(readIds(env.fds.fdDwCurrent), hashFiles('a.txt', 'b.txt'))
@@ -124,7 +124,7 @@ describe('fsError', function() {
 
         m.restore()
         let r2 = await run(env)
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['a.txt'] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['a.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v2'], ['b.txt/b.txt', 'b-v2']])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], ['b.txt', 'b-v2']])
     })
@@ -181,7 +181,7 @@ describe('fsError', function() {
 
             m.restore()
             let r2 = await run(env, { useExpandOnOldFiles })
-            assert.deepStrictEqual(sortRes(r2.res), resOf(useExpandOnOldFiles ? { modify: ['a.txt'] } : { modify: ['a.txt'], remove: ['b.txt'] }))
+            assert.deepStrictEqual(sortRes(r2.res), resOf(useExpandOnOldFiles ? { modify: ['a.txt'], same: 1 } : { modify: ['a.txt'], remove: ['b.txt'] }))
             assert.deepStrictEqual(readIds(env.fds.fdDwCurrent), useExpandOnOldFiles ? hashFiles('a.txt', 'b.txt') : hashFiles('a.txt'))
         })
 
@@ -215,7 +215,7 @@ describe('fsError', function() {
             }
         })
         assert.ok(m !== null && m.hit() >= 1, '替身須實際被呼叫')
-        assert.deepStrictEqual(r1.res, resOf({ msgCancel: 'no difference' }))
+        assert.deepStrictEqual(r1.res, resOf({ msgCancel: 'no difference', same: 1 }))
         assert.deepStrictEqual(moveErrors(r1), [[msgCleanTemp, 'EBUSY']])
         assert.deepStrictEqual(r1.infos.filter((v) => v.event === 'move-files-to-storage').map((v) => v.msg), ['start...', 'round canceled, files are not moved'])
     })
@@ -295,7 +295,7 @@ describe('fsError', function() {
 
         m.restore()
         let r2 = await run(env)
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ remove: ['a.txt'] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ remove: ['a.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdResult), [['b.txt/b.txt', 'b-v2']])
     })
 
@@ -365,7 +365,7 @@ describe('fsError', function() {
 
     //checkRemoveFailed, a.txt之刪除失敗: 列failed, 其前次內容與索引保留, 他項不受影響
     let checkRemoveFailed = (env, r, msg) => {
-        assert.deepStrictEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')] }))
+        assert.deepStrictEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')], same: 1 }))
         assert.deepStrictEqual(r.evs, [{ event: 'proc-remove-callfun-remove', id: 'a.txt', msg }])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1'], ['b.txt', 'b-v1']])
         assert.deepStrictEqual(readIds(env.fds.fdDwCurrent), hashFiles('a.txt', 'b.txt'))
@@ -375,7 +375,7 @@ describe('fsError', function() {
     //checkRemoved, 結果位置清空後下輪刪除成功
     let checkRemoved = async(env) => {
         let r = await run(env)
-        assert.deepStrictEqual(r.res, resOf({ remove: ['a.txt'] }))
+        assert.deepStrictEqual(r.res, resOf({ remove: ['a.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['b.txt', 'b-v1']])
     }
 
@@ -567,7 +567,7 @@ describe('fsError', function() {
 
         let r = await run(env)
         assert.ok(m.hit() >= 1, '替身須實際被呼叫')
-        assert.deepStrictEqual(r.res, resOf({ remove: ['a.txt'] }))
+        assert.deepStrictEqual(r.res, resOf({ remove: ['a.txt'], same: 1 }))
     })
 
     it('預設funRemove: 無法確認結果位置是否有項目(lstat回報EPERM)時該項failed; 排除後下輪成功', async () => {
@@ -639,12 +639,12 @@ describe('fsError', function() {
                 let rec = { event, ...(mode === '' ? {} : { id: 'a.txt' }), ...(code === undefined ? {} : { code }), msg }
                 assert.deepStrictEqual(r1.evsAll, [rec])
                 assert.deepStrictEqual(r1.errors.filter((v) => v.event === event), [rec])
-                assert.deepStrictEqual(r1.res, mode === '' ? resOf({ msgCancel: 'error at proc-callfun-download' }) : resOf({ failed: [failedOf(mode, 'a.txt')] }))
+                assert.deepStrictEqual(r1.res, mode === '' ? resOf({ msgCancel: 'error at proc-callfun-download' }) : resOf({ failed: [failedOf(mode, 'a.txt')], same: 1 }))
                 assert.deepStrictEqual([readFiles(env.fds.fdDwStorage), readFiles(env.fds.fdDwCurrent)], before)
 
                 mocks.splice(0).forEach((m) => m.restore())
                 let r2 = await run(env, opt)
-                assert.deepStrictEqual(r2.res, resOf(mode === 'remove' ? { remove: ['a.txt'] } : { modify: ['a.txt'] }))
+                assert.deepStrictEqual(r2.res, resOf(mode === 'remove' ? { remove: ['a.txt'], same: 1 } : { modify: ['a.txt'], same: 1 }))
                 assert.deepStrictEqual(readFiles(env.fds.fdResult), [...(mode === 'remove' ? [] : [['a.txt/a.txt', 'a-v2']]), ['b.txt/b.txt', 'b-v1']])
             })
 

@@ -468,7 +468,7 @@ describe('folderOverlap', function() {
             enumerable: true,
         })
         await chkRun(fds, st)
-        assert.ok(nRead >= 1)
+        assert.equal(nRead, 1)
     })
 
     //正常組合

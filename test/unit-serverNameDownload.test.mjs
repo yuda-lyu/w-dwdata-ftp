@@ -460,7 +460,7 @@ describe('serverNameDownload', function() {
 
         assert.deepStrictEqual(r.ids.modify, ['a1.txt'])
         assert.deepStrictEqual(r.ids.add, [])
-        assert.deepStrictEqual(_.without(r.ids.remove, 'sub'), ['gone.txt']) //伺服器未列gone.txt, 照刪除處理
+        assert.deepStrictEqual(r.ids.remove, ['gone.txt']) //伺服器未列gone.txt, 照刪除處理; 子資料夾sub不是檔案, 不成為主鍵(規則R-WS-01)
         assert.deepStrictEqual(digestFirst(fdsW.fdDwStorage), { 'a1.txt': md5(Buffer.from('real-a1-changed')), 'aux.c': md5(Buffer.from('prev-aux')), 'prn.log': md5(Buffer.from('prev-prn')) })
         assert.deepStrictEqual(r.logs.filter((v) => v.event === 'keep-previous-file'), [{ type: 'info', event: 'keep-previous-file', num: 2, msg: 'done' }])
     })
@@ -496,7 +496,7 @@ describe('serverNameDownload', function() {
         env.srv.setFault({ virtual: [virtualOf('con'), virtualOf('DOT.TXT.')] })
 
         let r = await runRound(env, fdsW)
-        assert.deepStrictEqual(r.ids, { add: [], modify: ['a1.txt'], remove: ['gone.txt', 'sub'] })
+        assert.deepStrictEqual(r.ids, { add: [], modify: ['a1.txt'], remove: ['gone.txt'] }) //子資料夾sub不成為主鍵(規則R-WS-01)
         checkOdd(fdsW, r, names)
         assert.deepStrictEqual(r.logs.filter((v) => v.event === 'keep-previous-file'), [{ type: 'info', event: 'keep-previous-file', num: 2, msg: 'done' }])
         assert.deepStrictEqual(r.logs.filter((v) => v.type === 'error').map((v) => v.msg), [msgName], '失敗紀錄為名稱被拒')
@@ -520,7 +520,7 @@ describe('serverNameDownload', function() {
         let r = await runRound(env, fdsW, { funRemove: null })
         assert.deepStrictEqual(failedOf(r), names.map((id) => [id, 'remove']))
         assert.deepStrictEqual(msgsOf(r), msgsExp)
-        assert.deepStrictEqual([r.res.success.modify, r.res.success.remove], [['a1.txt'], ['gone.txt', 'sub']])
+        assert.deepStrictEqual([r.res.success.modify, r.res.success.remove], [['a1.txt'], ['gone.txt']])
         checkOdd(fdsW, r, names)
 
         //其後每輪皆再列失敗, 不影響其他檔
@@ -580,7 +580,7 @@ describe('serverNameDownload', function() {
             m.mock.restore()
         }
         assert.ok(hit > 0, '替身須實際被呼叫')
-        assert.deepStrictEqual(r.ids.remove.sort(), ['gone.txt', 'sub', 'v.txt'])
+        assert.deepStrictEqual(r.ids.remove.sort(), ['gone.txt', 'v.txt'])
         checkOdd(fdsW, r, ['v.txt.'])
         assert.deepStrictEqual(r.logs.filter((v) => v.event === 'keep-previous-file'), [{ type: 'info', event: 'keep-previous-file', name: 'v.txt.', msg: 'done' }])
     })

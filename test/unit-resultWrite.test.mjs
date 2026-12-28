@@ -63,7 +63,7 @@ describe('resultWrite', function() {
     //checkSuccess, 重試後成功: 結果夾只剩新結果
     let checkSuccess = async(env) => {
         let r = await run(env)
-        assert.deepStrictEqual(sortRes(r.res), resOf({ modify: ['a.txt'] }))
+        assert.deepStrictEqual(sortRes(r.res), resOf({ modify: ['a.txt'], same: 1 }))
         assert.deepStrictEqual(fs.readdirSync(env.fd), ['a.txt'])
         assert.deepStrictEqual(readFiles(env.fd), [['a.txt', 'a-v2']])
     }

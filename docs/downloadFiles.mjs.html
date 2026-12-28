@@ -45,8 +45,7 @@
     
     <section>
         <article>
-            <pre class="prettyprint source linenums"><code>import get from 'lodash-es/get.js'
-import filter from 'lodash-es/filter.js'
+            <pre class="prettyprint source linenums"><code>import filter from 'lodash-es/filter.js'
 import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import uniq from 'lodash-es/uniq.js'
@@ -66,7 +65,9 @@ import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
-import readDownloadTemp from './readDownloadTemp.mjs'
+import readSrLog from './readSrLog.mjs'
+import readSt from './readSt.mjs'
+import holdTemp from './holdTemp.mjs'
 import readIsFile from './readIsFile.mjs'
 import removeAndChk from './removeAndChk.mjs'
 import chkFolderPlace from './chkFolderPlace.mjs'
@@ -92,28 +93,30 @@ import chkFolderPlace from './chkFolderPlace.mjs'
  *
  * 因失敗之檔不在files內，使用端若以鏡像方式同步(files內沒有即視為已刪除)，須自行處理failed內之檔案(例如沿用前次檔案)，否則失敗之檔會被視為已刪除
  *
- * 注意：本版回傳型態由陣列改為物件{ files, failed }；各檔單次下載時限opt.timeFile預設100000ms(SFTP自w-ftp 1.0.75起亦受此時限約束，大檔須自行給較大值)；
+ * 同一行程內另一個進行中之下載(含WDwdataFtp之預設下載函數，佔用至其該輪結束)使用相同或互相包含之fdDwStorageTemp(依實際位置判定)者，於清空前reject固定訊息'invalid fdDwStorageTemp: must not overlap the folder of a download in progress'；不同行程之間無從得知，須各給一個資料夾
+ *
+ * 注意：本版回傳型態由陣列改為物件{ files, failed }；傳輸單一檔案之時限opt.timeFile預設100000ms(SFTP自w-ftp 1.0.75起亦受此時限約束，大檔須自行給較大值)；
  * FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，各檔皆會失敗
  *
- * @param {Object} st 輸入設定FTP連線資訊物件
+ * @param {Object} st 輸入設定FTP連線資訊物件，須為一般物件，於呼叫當下讀取各鍵一次，其後(含重新連線)只用所讀之值；非一般物件即reject固定訊息'invalid st: must be a readable object'，其餘各鍵由w-ftp檢測(hostname、username、password須為非空字串)，無效即reject固定訊息(如'invalid st.hostname: must be a non-empty string'，不含輸入值)，皆先於清空fdDwStorageTemp與連線
  * @param {String} [st.transportation='FTP'] 輸入傳輸協定字串，可選'FTP'、'SFTP'，預設'FTP'
  * @param {String} [st.hostname=''] 輸入hostname字串，預設''
  * @param {Integer} [st.port=21|22] 輸入port正整數，當transportation='FTP'預設21，當transportation='SFTP'預設22
  * @param {String} [st.username=''] 輸入帳號字串，預設''
  * @param {String} [st.password=''] 輸入密碼字串，預設''
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾
- * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給
- * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載
+ * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給
+ * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設，預設{}
- * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null；紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響下載(不等待其完成)，並於console輸出固定訊息'srLog.info failed'或'srLog.error failed'(不含原錯誤)
+ * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null；各函數於呼叫當下讀取一次，讀取拋錯者視為未提供；紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響下載(不等待其完成)，並於console輸出固定訊息'srLog.info failed'或'srLog.error failed'(不含原錯誤)
  * @param {Integer} [opt.retry=2] 輸入各檔下載失敗後最多重試次數之非負整數，0代表不重試，預設2(各檔最多下載1+2次)
  * @param {Integer} [opt.retryInterval=2000] 輸入重試前等待毫秒數之非負整數，預設2000
  * @param {Integer} [opt.timeFile=100000] 輸入w-ftp各操作之時限毫秒數之正整數，經WFtp之timeLimit傳給w-ftp，其中下載為每檔自傳輸開始起計(另有查詢遠端檔案資訊、列舉、連線、quit等操作各自計時，非單次嘗試之總和)，逾時視為該次失敗，預設100000(100s)
- * @param {Integer} [opt.timeRound=0] 輸入整輪逐檔下載之時限毫秒數之非負整數，0代表不限制，預設0；自列舉檔案後起算，逾時後不再下載與重試，尚未下載完成之檔案皆列於failed(尚未開始下載者attempts為0，逾時當下正在重試之檔為已嘗試次數且msg尾帶timeRound exceeded)，整輪可能超過逾時時刻至多一次檔案之嘗試(含quit與重新連線，各操作各自受timeFile約束)
+ * @param {Integer} [opt.timeRound=0] 輸入整輪逐檔下載之時限毫秒數之非負整數，0代表不限制，預設0；自列舉檔案後起算，逾時後不再下載、重試與重新連線，重試前(含重新連線之各次嘗試間)之等待至多等到逾時時刻，尚未下載完成之檔案皆列於failed(尚未開始下載者attempts為0，逾時當下正在重試之檔為已嘗試次數且msg尾帶timeRound exceeded)，整輪可能超過逾時時刻至多一次檔案之嘗試(含quit與重新連線，各操作各自受timeFile約束)
  * @param {Function} [opt.onTrace=null] 輸入觀察回調函數，供測試與診斷以事件同步，收到凍結之事件物件{ type, ... }，回調之拋錯與rejection皆忽略，預設null；type為'ls'({ num }，須下載之檔案數，不含名稱被拒者)、'reject'({ num }，有名稱被拒之檔時於'ls'之後通知其數量，不含名稱)、'attempt'({ name, attempt }，開始第attempt次下載)、'done'({ name, attempt }，該檔下載完成)、'fail'({ name, attempt, msg }，該次下載失敗)、'retry'({ name, attempt }，等待retryInterval後即將進行第attempt次下載，即第attempt-1次重試)、'reconnect'({ ok, attempt, msg }，重新連線之各次結果，ok為false時msg為錯誤訊息)、'giveup'({ name, attempts, msg }，該檔重試用盡或整輪逾時而放棄)、'expired'({ num }，整輪逾時而未下載之檔案數)
  * @param {Boolean} [opt.debug=false] 輸入是否於opt出現非預期輸入時輸出警告布林值，須恰為true才生效，警告為固定詞彙(不含輸入值)，同一鍵同一行程只警告一次，預設false
  * @param {Function} [opt.funLog=null] 輸入警告之出口函數，格式為(msg, { fn, reason, key })=>{}，其中fn為警告來源之標籤'w-dwdata-ftp downloadFiles'(由WDwdataFtp轉入時為其呼叫downloadFiles之標籤，非WDwdataFtp之標籤)，僅opt.debug為true時使用，未給則以console.warn輸出，預設null
- * @returns {Promise} 回傳Promise，resolve回傳物件{ files, failed }，files為完整下載之檔案陣列，各元素為檔案資訊物件，內含name、path、isFolder等鍵值，failed為下載失敗之檔案陣列，各元素為內含name、rpath、attempts、msg之物件(全部成功時為空陣列；名稱被拒者name與rpath為空字串、排於其後)；reject回傳錯誤，錯誤訊息已遮罩帳密
+ * @returns {Promise} 回傳Promise，resolve回傳物件{ files, failed }，files為完整下載之檔案陣列，各元素為物件{ name, path }(檔名與其於fdDwStorageTemp內之路徑)，failed為下載失敗之檔案陣列，各元素為內含name、rpath、attempts、msg之物件(全部成功時為空陣列；名稱被拒者name與rpath為空字串、排於其後)；reject回傳錯誤，錯誤訊息已遮罩帳密
  * @example
  *
  * import downloadFiles from './src/downloadFiles.mjs'
@@ -138,12 +141,14 @@ import chkFolderPlace from './chkFolderPlace.mjs'
  *     },
  * }
  *
- * let { files, failed } = await downloadFiles(st, `./_dwStorageTemp`, opt)
- *     .catch((err) => {
- *         console.log(err)
- *     })
- * // console.log('files', files)
- * // console.log('failed', failed)
+ * try {
+ *     let { files, failed } = await downloadFiles(st, `./_dwStorageTemp`, opt)
+ *     // console.log('files', files)
+ *     // console.log('failed', failed)
+ * }
+ * catch (err) {
+ *     console.log(err)
+ * }
  * // info { event: 'ftp.conn', msg: 'start...' }
  * // info { event: 'ftp.conn', msg: 'done' }
  * // info { event: 'ftp.ls', length: 2, msg: 'done' }
@@ -152,24 +157,29 @@ import chkFolderPlace from './chkFolderPlace.mjs'
  *
  */
 let downloadFiles = async(st, fdDwStorageTemp, opt = {}) => {
-    let { files, failed } = await downloadFilesCore(st, fdDwStorageTemp, opt)
+    let { files, failed, release } = await downloadFilesCore(st, fdDwStorageTemp, opt)
+    release()
     return { files, failed }
 }
 
 
-//downloadFilesCore, downloadFiles之本體, 供WDwdataFtp使用: 另回傳namesRejected(名稱被拒之伺服器回報名稱), 只可與本機既有檔名比對, 不可用以組路徑, 亦不對外交出
+//downloadFilesCore, downloadFiles之本體, 供WDwdataFtp使用: 另回傳namesRejected(名稱被拒之伺服器回報名稱), 只可與本機既有檔名比對, 不可用以組路徑, 亦不對外交出;
+//與release(釋放對fdDwStorageTemp之佔用, 見holdTemp), 呼叫端不再讀寫該夾時須呼叫; reject者已自行釋放
 //useShowLog, 紀錄函數失敗時是否於console輸出固定訊息, WDwdataFtp轉入其opt.useShowLog; downloadFiles無此設定故一律輸出
-//rTempRead, WDwdataFtp建構時已讀取並檢測通過之st.fdDownloadTemp(readDownloadTemp之回傳), 給了即沿用而不再重讀st(所用即所檢測); downloadFiles未給(null)
+//rStRead, WDwdataFtp建構時已讀取並檢測之st(readSt之回傳), 給了即沿用而不再重讀st(所用即所檢測); downloadFiles未給(null)
 //extIndex, WDwdataFtp為各檔另存索引檔(hash檔)所接之副檔名: 檔名接上後超過單一名稱上限者不下載而列入failed, 其餘檔案照常; downloadFiles不存索引檔故未給(空字串)
-let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, rTempRead = null, extIndex = '') => {
+let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, rStRead = null, extIndex = '') => {
     let errTemp = null
     let isFail = false
+
+    //rSt, 於呼叫當下將st取成快照並檢測(單一擁有者readSt), 其後只用快照, 不再讀呼叫端之st
+    let rSt = rStRead !== null ? rStRead : readSt(st)
 
     //rd, opt非預期之輸入視為未給改用預設, opt.debug為true時警告(dspec輸入參數之檢測機制K3), 一律經wsemi getOptReader(取值、檢測、警告之單一擁有者)
     let rd = getOptReader('w-dwdata-ftp downloadFiles', opt)
 
-    //srLog, 讀取拋錯(存取器)視為未給
-    let srLog = rd.read('srLog')
+    //srLog, 讀取拋錯(存取器)視為未給; 其各函數於此各讀一次成快照(readSrLog)
+    let srLog = readSrLog(rd.read('srLog'))
 
     //srLogInfo, srLogError, 呼叫使用端紀錄函數(同步拋錯與reject皆接住, 見genCallSrLog)
     let srLogInfo = genCallSrLog(srLog, 'info', useShowLog)
@@ -192,8 +202,27 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
     //trace, 觀察回調, 未給時為null, 不組事件物件
     let trace = getTrace({ onTrace: rd('onTrace', null, isfun, 'a function', 'null') })
 
+    //check, fdDwStorageTemp(必要參數, 下載前清空)為寫入目標: 無效(非原始字串、空字串、純空白、路徑中有一段為純空白、含NUL)即拒絕(固定訊息、不回顯值), 先於清空與下載, 不改用預設; 純空白者經路徑解析為工作目錄下名稱為空白之資料夾, 不拒即被清空
+    let msgOut = chkPath(fdDwStorageTemp, 'fdDwStorageTemp', { nonBlank: true })
+    if (msgOut !== '') {
+        throw new Error(msgOut)
+    }
+
+    //check, st無效即拒絕, 先於清空與連線
+    if (rSt.msg !== '') {
+        throw new Error(rSt.msg)
+    }
+    let stUse = rSt.st
+
+    //st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果, 且下載前之清空會刪掉進行中之檔;
+    //依實際位置判定(跟進junction與符號連結、8.3短名, 單一實作chkFolderPlace), 任一實際位置無從判定亦拒絕; 必須參數之非預期輸入報錯, 訊息不回顯值
+    let msgTemp = chkFolderPlace.chkDownloadTemp(stUse.fdDownloadTemp, fdDwStorageTemp)
+    if (msgTemp !== '') {
+        throw new Error(msgTemp)
+    }
+
     //secrets, 帳密, 外來錯誤文字(後端、驅動之錯誤原文)經遮罩後才輸出(dspec診斷輸出與遮罩D1、D3)
-    let secrets = getDiagSecrets({ username: get(st, 'username'), password: get(st, 'password') })
+    let secrets = getDiagSecrets({ username: stUse.username, password: stUse.password })
 
     //maskLog, 供srLog與onTrace之診斷輸出, 遮罩帳密與單獨帳號
     let maskLog = (err) => {
@@ -205,23 +234,9 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
         return maskDiagText(getErrorMessage(err), secrets.reject)
     }
 
-    //check, fdDwStorageTemp(必要參數, 下載前清空)與st.fdDownloadTemp(w-ftp寫入下載暫存檔之資料夾)皆為寫入目標: 無效(非原始字串、空字串、純空白、含NUL)即拒絕(固定訊息、不回顯值), 先於清空與下載, 不改用預設; 純空白者經路徑解析為工作目錄下名稱為空白之資料夾, 不拒即被清空
-    let msgOut = chkPath(fdDwStorageTemp, 'fdDwStorageTemp', { nonBlank: true })
-    if (msgOut !== '') {
-        throw new Error(msgOut)
-    }
-    let rTemp = rTempRead !== null ? rTempRead : readDownloadTemp(st)
-    if (rTemp.msg !== '') {
-        throw new Error(rTemp.msg)
-    }
-
-    //st.fdDownloadTemp為w-ftp之下載暫存區(經st轉交WFtp, 未給時w-ftp用'./_wftpDownloadTemp'), 不得為fdDwStorageTemp或其內, 否則暫存檔(.part)會被當成下載成果, 且下載前之清空會刪掉進行中之檔;
-    //依實際位置判定(跟進junction與符號連結、8.3短名, 單一實作chkFolderPlace), 任一實際位置無從判定亦拒絕; 必須參數之非預期輸入報錯, 訊息不回顯值
-    let fdDownloadTemp = rTemp.fd
-    let msgTemp = chkFolderPlace.chkDownloadTemp(fdDownloadTemp, fdDwStorageTemp)
-    if (msgTemp !== '') {
-        throw new Error(msgTemp)
-    }
+    //release, 佔用fdDwStorageTemp至本次下載結束: 本行程內另一個進行中之下載使用相同或互相包含之資料夾者於此拋固定訊息, 不清空(單一擁有者holdTemp);
+    //全部檢測之後、清空之前取得, 其後凡失敗皆經reject釋放, 成功者由呼叫端釋放
+    let release = holdTemp(fdDwStorageTemp)
 
     //namesRejected, 名稱被拒之伺服器回報名稱
     let namesRejected = []
@@ -232,19 +247,28 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
         //清空fdDwStorageTemp, 清空失敗(前輪檔案仍在)須視為整輪失敗, 否則前輪檔案會被當成本輪下載成果交出
         chkFsResult(removeAndChk('items', fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
 
-        //newFtp, fdDownloadTemp以上方檢測通過之值覆蓋(展開st會再讀一次該鍵, 存取器可回傳不同之值), 使w-ftp所用即所檢測; 未給時為w-ftp之預設'./_wftpDownloadTemp', 同w-ftp自行取預設
+        //newFtp, 以檢測通過之快照建立連線物件(含fdDownloadTemp, 未給時已代入w-ftp之預設), 使w-ftp所用即所檢測
         let newFtp = () => {
             return WFtp({
-                ...st,
-                fdDownloadTemp,
+                ...stUse,
                 timeLimit: timeFile,
             })
         }
 
-        //getFdList, ls之對象: st.fdIni為空字串時視為目前資料夾'.'(w-ftp 1.0.111起ls之空字串reject; 下載路徑之fdRemote本即以'.'代之), 其餘原樣交w-ftp
-        let getFdList = () => {
-            let v = st.fdIni
-            return v === '' ? '.' : v
+        //fdList, ls之對象: st.fdIni為空字串時視為目前資料夾'.'(w-ftp 1.0.111起ls之空字串reject; 下載路徑之fdRemote本即以'.'代之), 其餘原樣交w-ftp
+        let fdList = stUse.fdIni === '' ? '.' : stUse.fdIni
+
+        //tEnd, 整輪逐檔下載之截止時間, 列舉後才設定; null代表不限制
+        let tEnd = null
+        let isExpired = () => {
+            return tEnd !== null &amp;&amp; Date.now() >= tEnd
+        }
+
+        //waitRetry, 各次重試(含重新連線之各次嘗試)前之等待, 不越過截止時間; 回傳是否可續行, false代表整輪已逾時(剩餘時間不足重試間隔者等到截止時間即為逾時; 等待後再檢查一次, 等待可能比預定久)
+        let waitRetry = async() => {
+            let msLeft = tEnd === null ? Infinity : Math.max(tEnd - Date.now(), 0)
+            await delay(Math.min(retryInterval, msLeft))
+            return retryInterval &lt; msLeft &amp;&amp; !isExpired()
         }
 
         //ftp, 為null代表須重新連線
@@ -264,23 +288,23 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
                 })
         }
 
-        //reconnect, 重新建立連線並以ls驗證連線可用(FTP之conn不實際連線), 連線本身最多嘗試1+retry次, 皆失敗則往上拋(視為整輪失敗)
+        //reconnect, 重新建立連線並以ls驗證連線可用(FTP之conn不實際連線), 連線本身最多嘗試1+retry次, 皆失敗則往上拋(視為整輪失敗); 回傳是否已連線, false代表各次嘗試之間整輪逾時而不再連線
         let reconnect = async() => {
             srLogInfo({ event: 'ftp.reconnect', msg: 'start...' })
             let errConn = null
             for (let i = 0; i &lt;= retry; i++) {
-                if (i > 0) {
-                    await delay(retryInterval)
+                if (i > 0 &amp;&amp; !await waitRetry()) {
+                    return false
                 }
                 ftp = newFtp()
                 try {
                     await ftp.conn()
-                    await ftp.ls(getFdList())
+                    await ftp.ls(fdList)
                     srLogInfo({ event: 'ftp.reconnect', msg: 'done' })
                     if (trace) {
                         trace('reconnect', { ok: true, attempt: i + 1, msg: '' })
                     }
-                    return
+                    return true
                 }
                 catch (err) {
                     errConn = err
@@ -324,12 +348,12 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
 
             //ls
             // let fps = await ftp.ls('.')
-            let fps = await ftp.ls(getFdList())
+            let fps = await ftp.ls(fdList)
             // console.log('ftp.ls', fps[0], fps.length)
             srLogInfo({ event: 'ftp.ls', length: fps.length, msg: 'done' })
 
             //items, 僅下載第1層之檔案
-            let fdRemote = isestr(st.fdIni) ? st.fdIni : '.'
+            let fdRemote = isestr(stUse.fdIni) ? stUse.fdIni : '.'
             let items = filter(fps, (v) => {
                 return !v.isFolder
             })
@@ -371,23 +395,31 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
                 srLogInfo({ event: 'ftp.syncToLocal', name: p.name, progress: p.progress, msg: 'running...' })
             }
 
-            //tEnd, 整輪逐檔下載之截止時間
-            let tEnd = timeRound > 0 ? Date.now() + timeRound : null
-            let isExpired = () => {
-                return tEnd !== null &amp;&amp; Date.now() >= tEnd
+            //tEnd, 自列舉後起算
+            if (timeRound > 0) {
+                tEnd = Date.now() + timeRound
             }
 
-            //downloadOne, 單一檔案之逐次嘗試, fpLocal須為splitNames核對通過之路徑, 回傳{ ok, attempts, msg }, 重新連線失敗或殘檔刪不掉時往上拋
+            //downloadOne, 單一檔案之逐次嘗試, fpLocal須為splitNames核對通過之路徑, 回傳{ ok, attempts, msg, msgLog }, 重新連線失敗或殘檔刪不掉時往上拋
             let downloadOne = async(name, rpath, fpLocal) => {
                 let attempt = 0
+                let msgPrev = '' //前次失敗之原因, 尚未嘗試者為空字串
+                let msgPrevLog = ''
+
+                //getExpired, 整輪逾時而不再嘗試本檔之結果
+                let getExpired = () => {
+                    let add = (msg) => filter([msg, 'timeRound exceeded'], isestr).join(', ')
+                    return { ok: false, attempts: attempt, msg: add(msgPrev), msgLog: add(msgPrevLog) }
+                }
+
                 while (true) {
-                    attempt++
 
                     //重新連線, 失敗後連線已quit, 須重新連線才能繼續
-                    if (ftp === null) {
-                        await reconnect()
+                    if (ftp === null &amp;&amp; !await reconnect()) {
+                        return getExpired()
                     }
 
+                    attempt++
                     if (trace) {
                         trace('attempt', { name, attempt })
                     }
@@ -400,10 +432,11 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
                         return { ok: true, attempts: attempt, msg: '', msgLog: '' }
                     }
                     catch (err) {
-                        let msgLog = maskLog(err)
-                        srLogError({ event: 'ftp.download', name, attempt, msg: msgLog })
+                        msgPrev = maskOut(err)
+                        msgPrevLog = maskLog(err)
+                        srLogError({ event: 'ftp.download', name, attempt, msg: msgPrevLog })
                         if (trace) {
-                            trace('fail', { name, attempt, msg: msgLog })
+                            trace('fail', { name, attempt, msg: msgPrevLog })
                         }
 
                         //斷線後連線多半已不可用, 先quit舊連線(終止可能仍在進行之傳輸), 再確認殘檔不存在
@@ -411,17 +444,14 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
                         await removeResidue(fpLocal)
 
                         //重試用盡
-                        let msgOut = maskOut(err)
                         if (attempt > retry) {
-                            return { ok: false, attempts: attempt, msg: msgOut, msgLog }
+                            return { ok: false, attempts: attempt, msg: msgPrev, msgLog: msgPrevLog }
                         }
 
-                        //整輪逾時, 不再重試
-                        if (isExpired()) {
-                            return { ok: false, attempts: attempt, msg: `${msgOut}, timeRound exceeded`, msgLog: `${msgLog}, timeRound exceeded` }
+                        //重試前等待, 整輪逾時即不再重試
+                        if (!await waitRetry()) {
+                            return getExpired()
                         }
-
-                        await delay(retryInterval)
                         srLogInfo({ event: 'ftp.download', name, attempt: attempt + 1, msg: 'retry...' })
                         if (trace) {
                             trace('retry', { name, attempt: attempt + 1 })
@@ -569,9 +599,10 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
         }
     }
 
-    //reject, 外來錯誤(後端、驅動之錯誤原文)經maskDiagErr遮罩憑證後才往上拋, 無須遮罩者回原物件
+    //reject, 清空並釋放fdDwStorageTemp; 外來錯誤(後端、驅動之錯誤原文)經maskDiagErr遮罩憑證後才往上拋, 無須遮罩者回原物件
     let reject = (err) => {
         cleanTemp()
+        release()
         return Promise.reject(maskDiagErr(err, secrets))
     }
 
@@ -580,13 +611,16 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
         return reject(errTemp)
     }
 
-    //files
+    //files, 完整下載之檔案, 各項為{ name, path }
     let files = []
     try {
         srLogInfo({ event: 'getVfps', msg: 'start...' })
         files = fsTreeFolder(fdDwStorageTemp, { levelLimit: 1 })
         files = filter(files, (v) => {
             return !v.isFolder //僅使用檔案
+        })
+        files = map(files, (v) => {
+            return { name: v.name, path: v.path }
         })
         srLogInfo({ event: 'getVfps', length: files.length, msg: 'done' })
     }
@@ -603,7 +637,7 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
         return reject(errTemp)
     }
 
-    return { files, failed: failedDw, namesRejected }
+    return { files, failed: failedDw, namesRejected, release }
 }
 
 
@@ -623,7 +657,7 @@ export default downloadFiles
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Mon Dec 28 2026 07:54:43 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 29 2026 03:59:24 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

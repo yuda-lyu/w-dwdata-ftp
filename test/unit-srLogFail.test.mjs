@@ -98,7 +98,7 @@ describe('srLog失敗', function() {
     let filesWd = [['a.txt', 'a-content'], ['b.txt', 'b-content']]
     let chkRound = (r) => {
         assert.strict.deepEqual({ crash: r.crash, timeout: r.timeout, unhandled: r.unhandled, uncaught: r.uncaught }, { crash: undefined, timeout: undefined, unhandled: [], uncaught: [] })
-        assert.strict.deepEqual(r.round, { success: { add: ['a.txt', 'b.txt'], modify: [], remove: [] }, failed: [], msgCancel: '' })
+        assert.strict.deepEqual(r.round, { success: { add: ['a.txt', 'b.txt'], modify: [], remove: [] }, failed: [], msgCancel: '', compare: { numRemove: 0, numAdd: 2, numModify: 0, numSame: 0 } })
         assert.strict.deepEqual({ errorEvents: r.errorEvents, storage: r.storage, result: r.result, temp: r.temp }, {
             errorEvents: [],
             storage: filesWd,
@@ -111,7 +111,7 @@ describe('srLog失敗', function() {
     //WDwdataFtp: ls失敗而取消之輪, 搬移階段另以srLog.error紀錄no files
     let chkCancel = (r) => {
         assert.strict.deepEqual({ crash: r.crash, timeout: r.timeout, unhandled: r.unhandled, uncaught: r.uncaught }, { crash: undefined, timeout: undefined, unhandled: [], uncaught: [] })
-        assert.strict.deepEqual(r.round, { success: { add: [], modify: [], remove: [] }, failed: [], msgCancel: 'error at proc-callfun-download' })
+        assert.strict.deepEqual(r.round, { success: { add: [], modify: [], remove: [] }, failed: [], msgCancel: 'error at proc-callfun-download', compare: null })
         assert.strict.deepEqual({ errorEvents: r.errorEvents, storage: r.storage, temp: r.temp }, { errorEvents: ['proc-callfun-download'], storage: [], temp: [] })
         assert.ok(r.calls.info > 0 && r.calls.error > 0, `calls ${JSON.stringify(r.calls)}`)
     }

@@ -62,8 +62,9 @@ describe('optReader', function() {
             assert.ok(src.includes(`getOptReader('w-dwdata-ftp ${name}', opt)`), `${name}須以getOptReader('w-dwdata-ftp ${name}', opt)取讀取函數`)
             assert.ok(/\brd\.read\('srLog'\)/.test(src), `${name}之srLog須經rd.read讀取(讀取拋錯視為未給)`)
         }
+        assert.ok(srcFtp.includes('rd(key, undefined, () => true, desc, defDesc)'), 'rdFw須以rd讀取而不檢測(讀取拋錯者於此警告, 值由下游檢測)')
         for (let k of ['retry', 'retryInterval', 'timeFile', 'timeRound', 'onTrace']) {
-            assert.ok(srcFtp.includes(`rd.read('${k}')`), `WDwdataFtp轉傳給downloadFiles之${k}須經rd.read讀取`)
+            assert.ok(srcFtp.includes(`rdFw('${k}',`) && !srcFtp.includes(`rd.read('${k}')`), `WDwdataFtp轉傳給downloadFiles之${k}須經rdFw讀取`)
         }
         assert.ok(srcFtp.includes('debug: rd.debug') && srcFtp.includes('funLog: rd.funLog'), 'WDwdataFtp須以rd.debug與rd.funLog轉傳給downloadFiles(下游不再讀自己之opt以外之來源)')
     })
@@ -127,10 +128,10 @@ describe('optReader', function() {
         let posLastRead = Math.max(...keys.map((k) => code.indexOf(`rdFd('${k}',`)))
         let posFirstCreate = code.indexOf('fsCreateFolder(')
         assert.ok(posLastRead > 0 && posFirstCreate > posLastRead, '須8鍵全數讀取檢測後才建立任一資料夾')
-        assert.ok(code.indexOf('readDownloadTemp(st)') > 0 && code.indexOf('readDownloadTemp(st)') < posFirstCreate, 'st.fdDownloadTemp須於建立資料夾前檢測')
+        assert.ok(code.indexOf('readSt(st)') > 0 && code.indexOf('readSt(st)') < posFirstCreate, 'st須於建立資料夾前檢測')
     })
 
-    it('接線: st.fdDownloadTemp之讀取與檢測僅於src/readDownloadTemp.mjs(單一擁有者), downloadFiles與WDwdataFtp皆匯入之; downloadFiles之匯出維持為downloadFilesCore與預設匯出', function() {
+    it('接線: st之快照與檢測僅於src/readSt.mjs(st.fdDownloadTemp交src/readDownloadTemp.mjs), downloadFiles與WDwdataFtp皆匯入readSt而不自行展開或讀st; downloadFiles之匯出維持為downloadFilesCore與預設匯出', function() {
         let strip = (s) => s.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
         let srcRt = strip(fs.readFileSync('./src/readDownloadTemp.mjs', 'utf8'))
         assert.ok(/\bget\(st, 'fdDownloadTemp'\)/.test(srcRt) && /\bchkPath\(v, 'st\.fdDownloadTemp', \{ nonBlank: true \}\)/.test(srcRt), 'readDownloadTemp須讀st.fdDownloadTemp並以chkPath檢測(拒純空白)')
@@ -138,10 +139,14 @@ describe('optReader', function() {
         assert.ok(/\bchkPath\(fdDwStorageTemp, 'fdDwStorageTemp', \{ nonBlank: true \}\)/.test(srcDw), 'downloadFiles之第2參數(下載前被清空)須以chkPath檢測(拒純空白)')
         let srcFtp = strip(fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8'))
         for (let [name, code] of [['downloadFiles', srcDw], ['WDwdataFtp', srcFtp]]) {
-            assert.ok(/import readDownloadTemp from '\.\/readDownloadTemp\.mjs'/.test(code), `${name}須匯入readDownloadTemp`)
-            assert.ok(!/\blet readDownloadTemp\b|\bfunction readDownloadTemp\b/.test(code), `${name}不得自寫readDownloadTemp`)
-            assert.ok(!/\bget\(st,\s*['"]fdDownloadTemp['"]/.test(code), `${name}不得自行讀st.fdDownloadTemp`)
+            assert.ok(/import readSt from '\.\/readSt\.mjs'/.test(code), `${name}須匯入readSt`)
+            assert.ok(!/\breadDownloadTemp\b/.test(code), `${name}不得自行讀st.fdDownloadTemp`)
+            assert.ok(!/\.\.\.st\b|\bst\.fdIni\b/.test(code), `${name}不得展開或逐鍵讀呼叫端之st`)
+            let n = [...code.matchAll(/\bget\(st,/g)].length
+            assert.ok(n === (name === 'WDwdataFtp' ? 2 : 0), `${name}直接讀st之處(僅WDwdataFtp自給funDownload時之帳號與密碼, 供遮罩): 實際${n}`)
         }
+        let srcSt = strip(fs.readFileSync('./src/readSt.mjs', 'utf8'))
+        assert.ok(/import readDownloadTemp from '\.\/readDownloadTemp\.mjs'/.test(srcSt), 'readSt須匯入readDownloadTemp')
         let exportsDw = [...srcDw.matchAll(/^export\s+(.+)$/gm)].map((m) => m[1].trim())
         assert.deepStrictEqual(exportsDw, ['{ downloadFilesCore }', 'default downloadFiles'], 'downloadFiles之匯出不得改變')
     })

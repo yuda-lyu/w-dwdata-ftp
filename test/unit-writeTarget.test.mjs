@@ -27,6 +27,7 @@ describe('writeTarget', function() {
     //msgs, 固定訊息(V19, 不含輸入值), 同wsemi之路徑檢查
     let msgEmpty = (name) => `invalid ${name}: must be a non-empty string`
     let msgBlank = (name) => `invalid ${name}: must be a non-blank string`
+    let msgSeg = (name) => `invalid ${name}: must not contain a blank path segment`
     let msgNul = (name) => `invalid ${name}: must not contain a NUL character`
 
     //badValues, 給了而無效之代表值: [標題, 值, 訊息函數]
@@ -36,6 +37,7 @@ describe('writeTarget', function() {
         ['非字串(包裝String物件)', Object('./x'), msgEmpty], //Object(字串)即包裝String物件
         ['純空白(半形空格)', '  ', msgBlank], //經路徑解析為工作目錄下名稱為空白之資料夾
         ['純空白(全形空格)', '\u{3000}', msgBlank],
+        ['路徑中有一段為純空白', 'a/ /b', msgSeg],
         ['含NUL之字串', 'a\u0000b', msgNul],
     ]
 
@@ -184,7 +186,7 @@ describe('writeTarget', function() {
                 storage: readFiles(`${dirCwd}/ dw storage`),
                 result: readFiles(`${dirCwd}/fd result`),
             }, {
-                res: { success: { add: ['a.txt'], modify: [], remove: [] }, failed: [], msgCancel: '' },
+                res: { success: { add: ['a.txt'], modify: [], remove: [] }, failed: [], msgCancel: '', compare: { numRemove: 0, numAdd: 1, numModify: 0, numSame: 0 } },
                 names: [' dw storage', 'fd result'],
                 storage: [['a.txt', 'x']],
                 result: [['a.txt/a.txt', 'x']],
@@ -208,7 +210,7 @@ describe('writeTarget', function() {
                     errors: r.errors.map((v) => [v.event, v.code]),
                     names: fs.readdirSync(dirCwd).sort(),
                 }, {
-                    res: { success: { add: [], modify: [], remove: [] }, failed: [], msgCancel: 'error at proc-callfun-getCurrent' },
+                    res: { success: { add: [], modify: [], remove: [] }, failed: [], msgCancel: 'error at proc-callfun-getCurrent', compare: null },
                     errors: [['proc-callfun-getCurrent', 'ENOENT']],
                     names: ['fd result'],
                 }, name)
@@ -233,7 +235,7 @@ describe('writeTarget', function() {
                 storage: readFiles(`${dirCwd}/_dwStorage`),
                 result: readFiles(`${dirCwd}/_result`),
             }, {
-                res: { success: { add: ['a.txt'], modify: [], remove: [] }, failed: [], msgCancel: '' },
+                res: { success: { add: ['a.txt'], modify: [], remove: [] }, failed: [], msgCancel: '', compare: { numRemove: 0, numAdd: 1, numModify: 0, numSame: 0 } },
                 errors: [],
                 storage: [['a.txt', 'x']],
                 result: [['a.txt/a.txt', 'x']],
@@ -429,8 +431,8 @@ describe('writeTarget', function() {
         }
     })
 
-    //檢查之值即使用之值: downloadFiles建立w-ftp實例時展開st會再讀st.fdDownloadTemp, 須以檢測通過之值覆蓋, 不得改用其後讀到之值
-    it('downloadFiles: st.fdDownloadTemp之存取器其後回傳另一資料夾時, w-ftp仍用檢測通過之值(其後之值所指資料夾不被建立)', async function() {
+    //檢查之值即使用之值: st於呼叫當下取成快照(規則R-DL-14), w-ftp所用即檢測通過之值, 不再讀st
+    it('downloadFiles: st.fdDownloadTemp之存取器只讀一次, 其後改回傳另一資料夾時w-ftp仍用檢測通過之值(其後之值所指資料夾不被建立)', async function() {
         let env = await setup(`${root}/getterSwap`, { files: [['a.txt', 'x']] })
         let fdA = `${root}/getterSwap_A`
         let fdB = `${root}/getterSwap_B`
@@ -447,7 +449,7 @@ describe('writeTarget', function() {
                 },
             })
             let r = await downloadFiles(stSwap, env.fds.fdDwStorageTemp, { retry: 0, retryInterval: 10 })
-            assert.ok(n >= 2, `前提: 存取器須被讀取2次以上(實際${n}), 否則本案無鑑別力`)
+            assert.equal(n, 1)
             assert.strict.deepEqual({
                 names: r.files.map((f) => f.name),
                 existA: fs.existsSync(fdA),

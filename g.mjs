@@ -63,14 +63,16 @@ let opt = {
     // funAdd,
     // funModify,
 }
-let ev = await WDwdataFtp(st, opt)
-    .catch((err) => {
-        console.log(err)
+try {
+    let ev = await WDwdataFtp(st, opt)
+    ev.on('change', (msg) => {
+        delete msg.type
+        console.log('change', msg)
     })
-ev.on('change', (msg) => {
-    delete msg.type
-    console.log('change', msg)
-})
+}
+catch (err) {
+    console.log(err)
+}
 // change { event: 'start', msg: 'running...' }
 // change { event: 'proc-callfun-afterStart', msg: 'start...' }
 // change { event: 'proc-callfun-afterStart', msg: 'done' }

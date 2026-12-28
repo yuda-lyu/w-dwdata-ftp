@@ -191,13 +191,13 @@ describe('nameIdentity', function() {
 
             //第2輪: 重試新增成功
             let r2 = await run(env, opt)
-            assert.deepStrictEqual(sortRes(r2.res), resOf({ add: ['__proto__'] }))
+            assert.deepStrictEqual(sortRes(r2.res), resOf({ add: ['__proto__'], same: 1 }))
             assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['__proto__', 'p-v1'], ['a.txt', 'a-v1']])
             assert.deepStrictEqual(readFiles(env.fds.fdResult), [['__proto__/__proto__', 'p-v1']])
 
             //第3輪: 無差異
             let r3 = await run(env, opt)
-            assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference' }))
+            assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference', same: 2 }))
 
             //第4輪: 變更而處理失敗, 保留前次內容
             env.srv.setFault({ virtual: [pv('p-v2')] })
@@ -207,12 +207,12 @@ describe('nameIdentity', function() {
                     throw new Error('fail')
                 },
             })
-            assert.deepStrictEqual(sortRes(r4.res), resOf({ failed: [failedOf('modify', '__proto__')] }))
+            assert.deepStrictEqual(sortRes(r4.res), resOf({ failed: [failedOf('modify', '__proto__')], same: 1 }))
             assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['__proto__', 'p-v1'], ['a.txt', 'a-v1']])
 
             //第5輪: 重試變更成功
             let r5 = await run(env, opt)
-            assert.deepStrictEqual(sortRes(r5.res), resOf({ modify: ['__proto__'] }))
+            assert.deepStrictEqual(sortRes(r5.res), resOf({ modify: ['__proto__'], same: 1 }))
             assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['__proto__', 'p-v2'], ['a.txt', 'a-v1']])
             assert.deepStrictEqual(removed, [])
         })
@@ -237,7 +237,7 @@ describe('nameIdentity', function() {
                 tempNames = fs.readdirSync(env.fds.fdDwStorageTemp).sort() //fdDwStorageTemp內之檔名即id
             }
         })
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['Data.txt'] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['Data.txt'], same: 1 }))
         assert.deepStrictEqual(tempNames, ['Data.txt', 'b.txt'])
         assert.deepStrictEqual(r2.infos.filter((v) => v.event === 'keep-local-name'), [{ event: 'keep-local-name', num: 1, msg: 'done' }])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v2'], ['b.txt', 'b-v1']])
@@ -246,10 +246,10 @@ describe('nameIdentity', function() {
 
         //第3、4輪: 內容不變, 無差異
         let r3 = await run(env, opt)
-        assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference' }))
+        assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference', same: 2 }))
         env.setFiles([['DATA.TXT', 'v2'], ['b.txt', 'b-v1']])
         let r4 = await run(env, opt)
-        assert.deepStrictEqual(r4.res, resOf({ msgCancel: 'no difference' }))
+        assert.deepStrictEqual(r4.res, resOf({ msgCancel: 'no difference', same: 2 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v2'], ['b.txt', 'b-v1']])
     })
 
@@ -303,7 +303,7 @@ describe('nameIdentity', function() {
         assert.deepStrictEqual(outs, codes.map((code) => ({
             code,
             hits: { from: 1, to: 1 },
-            res: resOf({ modify: ['Data.txt'] }),
+            res: resOf({ modify: ['Data.txt'], same: 1 }),
             errors: [],
             tempNames: ['Data.txt', 'b.txt'],
             storage: [['Data.txt', 'v2'], ['b.txt', 'b-v1']],
@@ -340,13 +340,13 @@ describe('nameIdentity', function() {
         })
         assert.deepStrictEqual(tempNames, [nameShort, nameLong, 'b.txt'], '前提: 改名前兩檔須並存於fdDwStorageTemp')
         assert.deepStrictEqual(r2.evs, [])
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: [nameLong] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: [nameLong], same: 1 }))
         let storage = readFiles(env.fds.fdDwStorage)
         assert.deepStrictEqual(storage.map(([rel]) => rel), [nameLong, 'b.txt'])
         assert.ok(['s-v2', 'l-v2'].includes(storage[0][1]), `內容須為本輪下載之一(實際${storage[0][1]})`)
 
         let r3 = await run(env, opt)
-        assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference' }))
+        assert.deepStrictEqual(r3.res, resOf({ msgCancel: 'no difference', same: 2 }))
     })
 
     it('WDwdataFtp(全量模式): 刪除舊名失敗而暫存夾內僅大小寫不同之新檔移除失敗時, 記錄錯誤且不同步fdDwStorage(Windows)', async function() {
@@ -406,7 +406,7 @@ describe('nameIdentity', function() {
         env.srv.setFault({ virtual: [virtualOf(kelvin, 'kelvin-v1')] })
 
         let r2 = await run(env, opt)
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: [kelvin] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: [kelvin], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['k.txt', 'k-v1'], [kelvin, 'kelvin-v1']])
     })
 
@@ -465,7 +465,7 @@ describe('nameIdentity', function() {
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1'], ['z.txt', 'z-v1']])
 
         let r3 = await run(env)
-        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], remove: ['Data.txt'] }))
+        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], remove: ['Data.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v2'], ['z.txt', 'z-v1']])
         assert.deepStrictEqual(readFiles(env.fds.fdResult), [['data.txt/data.txt', 'v2'], ['z.txt/z.txt', 'z-v1']])
     })
@@ -482,7 +482,7 @@ describe('nameIdentity', function() {
         env.srv.setFault({ virtual: [virtualOf('data.txt', 'v2', { fail: true })] })
         let removed = []
         let r2 = await run(env, { funRemove: async(v) => removed.push(v.id) })
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['z.txt'] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['z.txt'], same: 1 }))
         assert.deepStrictEqual(removed, [])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1'], ['z.txt', 'z-v2']])
         assert.deepStrictEqual(r2.infos.filter((v) => v.event === 'keep-previous-file'), [{ event: 'keep-previous-file', name: 'Data.txt', msg: 'done' }])
@@ -490,7 +490,7 @@ describe('nameIdentity', function() {
         //第3輪: 下載成功, 全量模式視為舊名刪除與新名新增
         env.srv.setFault({ virtual: [virtualOf('data.txt', 'v2')] })
         let r3 = await run(env)
-        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], remove: ['Data.txt'] }))
+        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], remove: ['Data.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v2'], ['z.txt', 'z-v2']])
     })
 
@@ -508,12 +508,12 @@ describe('nameIdentity', function() {
                 throw new Error('fail')
             },
         })
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ remove: ['Data.txt'], failed: [failedOf('add', 'data.txt')] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ remove: ['Data.txt'], failed: [failedOf('add', 'data.txt')], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['z.txt', 'z-v1']])
 
         //第3輪: 重試新增成功
         let r3 = await run(env)
-        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'] }))
+        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v1'], ['z.txt', 'z-v1']])
         assert.deepStrictEqual(readFiles(env.fds.fdResult), [['data.txt/data.txt', 'v1'], ['z.txt/z.txt', 'z-v1']])
     })
@@ -534,12 +534,12 @@ describe('nameIdentity', function() {
                 throw new Error('fail')
             },
         })
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: ['data.txt'], failed: [failedOf('remove', 'Data.txt')] }))
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: ['data.txt'], failed: [failedOf('remove', 'Data.txt')], same: 1 }))
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1'], ['z.txt', 'z-v1']])
 
         //第3輪: 刪除與新增皆重新處理
         let r3 = await run(env, { funRemove: async(v) => removed.push(v.id) })
-        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], remove: ['Data.txt'] }))
+        assert.deepStrictEqual(sortRes(r3.res), resOf({ add: ['data.txt'], remove: ['Data.txt'], same: 1 }))
         assert.deepStrictEqual(removed, ['Data.txt', 'Data.txt'])
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v2'], ['z.txt', 'z-v1']])
     })

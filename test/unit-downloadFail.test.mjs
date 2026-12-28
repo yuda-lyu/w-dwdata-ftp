@@ -10,6 +10,7 @@ import WDwdataFtp from '../src/WDwdataFtp.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import fakeSftpServer from './lib/fakeSftpServer.mjs'
 import fakeFtpServer from './lib/fakeFtpServer.mjs'
+import { resOf } from './lib/wdEnv.mjs'
 import { setPlan, getLsTargets, loadDownloadFiles } from './lib/stubWftp.mjs'
 
 
@@ -1681,7 +1682,7 @@ describe('downloadFail', function() {
 
     })
 
-    //規格6: 使用端opt.funBeforeEnd收到本輪結果{ success: { add, modify, remove }, failed, msgCancel }, 呼叫時fdDwStorage之搬移已完成, 可為async函數(其完成後本輪才結束); 取消之輪亦呼叫, msgCancel為取消訊息
+    //規格6: 使用端opt.funBeforeEnd收到本輪結果{ success: { add, modify, remove }, failed, msgCancel, compare }, 呼叫時fdDwStorage之搬移已完成, 可為async函數(其完成後本輪才結束); 取消之輪亦呼叫, msgCancel為取消訊息
     it('WDwdataFtp(SFTP, 全量模式): 使用端opt.funBeforeEnd收到本輪結果(成功項、失敗項、取消訊息), 呼叫時fdDwStorage已搬移完畢, end事件收到內容相同之結果', async () => {
         let env = await setup('pb_sftp', 'SFTP')
         try {
@@ -1723,6 +1724,7 @@ describe('downloadFail', function() {
                 success: { add: ['a1.txt', 'a3.txt'], modify: [], remove: [] },
                 failed: [mkItemFail('a2.bin', 'add')],
                 msgCancel: '',
+                compare: { numRemove: 0, numAdd: 3, numModify: 0, numSame: 0 },
             }, digestsOf(contents, ['a1.txt', 'a3.txt']), 1))
 
             //第2輪: 伺服器a1.txt變更、刪除a3.txt; a2.bin新增成功, a3.txt刪除失敗
@@ -1734,6 +1736,7 @@ describe('downloadFail', function() {
                 success: { add: ['a2.bin'], modify: ['a1.txt'], remove: [] },
                 failed: [mkItemFail('a3.txt', 'remove')],
                 msgCancel: '',
+                compare: { numRemove: 1, numAdd: 1, numModify: 1, numSame: 0 },
             }, { ...digestsOf(contents), 'a1.txt': digestStr(a1v2) }, 2))
 
             //第3輪: 故障排除, 僅補處理a3.txt之刪除
@@ -1743,6 +1746,7 @@ describe('downloadFail', function() {
                 success: { add: [], modify: [], remove: ['a3.txt'] },
                 failed: [],
                 msgCancel: '',
+                compare: { numRemove: 1, numAdd: 0, numModify: 0, numSame: 2 },
             }, storageEnd, 3))
 
             //第4輪: 無差異
@@ -1750,6 +1754,7 @@ describe('downloadFail', function() {
                 success: resEmpty,
                 failed: [],
                 msgCancel: 'no difference',
+                compare: { numRemove: 0, numAdd: 0, numModify: 0, numSame: 2 },
             }, storageEnd, 4))
 
             //第5輪: 取得既有數據失敗, 本輪取消
@@ -1760,6 +1765,7 @@ describe('downloadFail', function() {
                 success: resEmpty,
                 failed: [],
                 msgCancel: 'error at proc-callfun-getCurrent',
+                compare: null, //未完成比對
             }, storageEnd, 5))
         }
         finally {
@@ -1793,9 +1799,9 @@ describe('downloadFail', function() {
         }
     }
 
-    //mkRes, 排程器本輪結果
-    let mkRes = (success = {}, failed = []) => {
-        return { success: { add: [], modify: [], remove: [], ...success }, failed, msgCancel: '' }
+    //mkRes, 排程器本輪結果, same為比對所得未變更之筆數
+    let mkRes = (success, failed, same) => {
+        return resOf({ ...success, failed, same })
     }
 
     //規格6: 函數成功而其後排程器任務狀態更新失敗之項, 排程器列於failed(msg為'failed to update task state')而不列於success, 不得搬入fdDwStorage(與w-dwdata-builder之fdDwCurrent一致), 下輪重試且成功後始搬入
@@ -1823,7 +1829,7 @@ describe('downloadFail', function() {
                 let round1 = await runRound(env, optExtra)
                 assert.strict.deepEqual(snapOf(env, round1), {
                     cmp: { numRemove: 0, numAdd: 3, numModify: 0, numSame: 0 },
-                    res: mkRes({ add: ['a1.txt', 'a3.txt'] }, [mkItemFailState('a2.bin', 'add')]),
+                    res: mkRes({ add: ['a1.txt', 'a3.txt'] }, [mkItemFailState('a2.bin', 'add')], 0),
                     storage: digestsOf(contents, ['a1.txt', 'a3.txt']), //spec 6: 未列於success之a2.bin不得搬入
                     current: digestsOf(contents, ['a1.txt', 'a3.txt']),
                     result: digestsOf(contents), //函數本身已處理a2.bin(至少一次語意, 下輪再處理)
@@ -1834,7 +1840,7 @@ describe('downloadFail', function() {
                 let round2 = await runRound(env, optExtra)
                 assert.strict.deepEqual(snapOf(env, round2), {
                     cmp: { numRemove: 0, numAdd: 1, numModify: 0, numSame: 2 },
-                    res: mkRes({ add: ['a2.bin'] }),
+                    res: mkRes({ add: ['a2.bin'] }, [], 2),
                     storage: digestsOf(contents),
                     current: digestsOf(contents),
                     result: digestsOf(contents),
@@ -1847,7 +1853,7 @@ describe('downloadFail', function() {
                 let round3 = await runRound(env, optExtra)
                 assert.strict.deepEqual(snapOf(env, round3), {
                     cmp: { numRemove: 0, numAdd: 0, numModify: 2, numSame: 1 },
-                    res: mkRes({ modify: ['a3.txt'] }, [mkItemFailState('a1.txt', 'modify')]),
+                    res: mkRes({ modify: ['a3.txt'] }, [mkItemFailState('a1.txt', 'modify')], 1),
                     storage: digestsOf(ctsA3v2), //spec 6: 未列於success之a1.txt維持前次版本, 成功之a3.txt搬入新版
                     current: digestsOf(ctsA3v2),
                     result: digestsOf(ctsV2),
@@ -1858,7 +1864,7 @@ describe('downloadFail', function() {
                 let round4 = await runRound(env, optExtra)
                 assert.strict.deepEqual(snapOf(env, round4), {
                     cmp: { numRemove: 0, numAdd: 0, numModify: 1, numSame: 2 },
-                    res: mkRes({ modify: ['a1.txt'] }),
+                    res: mkRes({ modify: ['a1.txt'] }, [], 2),
                     storage: digestsOf(ctsV2),
                     current: digestsOf(ctsV2),
                     result: digestsOf(ctsV2),
@@ -1888,7 +1894,7 @@ describe('downloadFail', function() {
                 let round2 = await runRound(env, optExtra)
                 assert.strict.deepEqual(snapOf(env, round2), {
                     cmp: { numRemove: 1, numAdd: 0, numModify: 0, numSame: 2 },
-                    res: mkRes({}, [mkItemFailState('a3.txt', 'remove')]),
+                    res: mkRes({}, [mkItemFailState('a3.txt', 'remove')], 2),
                     storage: digestsOf(contents), //spec 6: 未列於success之a3.txt不得自fdDwStorage移除
                     current: digestsOf(contents),
                     result: digestsOf(contents, ns), //函數本身已處理a3.txt之刪除
@@ -1899,7 +1905,7 @@ describe('downloadFail', function() {
                 let round3 = await runRound(env, optExtra)
                 assert.strict.deepEqual(snapOf(env, round3), {
                     cmp: { numRemove: 1, numAdd: 0, numModify: 0, numSame: 2 },
-                    res: mkRes({ remove: ['a3.txt'] }),
+                    res: mkRes({ remove: ['a3.txt'] }, [], 2),
                     storage: digestsOf(contents, ns),
                     current: digestsOf(contents, ns),
                     result: digestsOf(contents, ns),
@@ -1943,7 +1949,7 @@ describe('downloadFail', function() {
                     temp: w.fsTreeFolder(env.fds.fdDwStorageTemp, { levelLimit: 5 }).map((v) => v.name),
                     errors: round2.msError,
                 }, {
-                    res: { ...mkRes(), msgCancel: 'no difference' },
+                    res: resOf({ msgCancel: 'no difference', same: nsV2.length }),
                     mutating: [],
                     storage: digestsOf(contents),
                     temp: [],
@@ -2032,7 +2038,7 @@ describe('downloadFail', function() {
                     res: round2.resEnd,
                     storage: digestFolder(env.fds.fdDwStorage), //spec 6: a1.txt維持前次版本
                 }, {
-                    res: mkRes({ modify: ['a2.bin', 'a3.txt'] }, [mkItemFail('a1.txt', 'modify')]),
+                    res: mkRes({ modify: ['a2.bin', 'a3.txt'] }, [mkItemFail('a1.txt', 'modify')], 0),
                     storage: digestsOf(contents),
                 })
             }

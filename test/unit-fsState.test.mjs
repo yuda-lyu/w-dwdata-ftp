@@ -110,11 +110,11 @@ describe('fsState', function() {
     //checkKept, 下一輪v.txt沿用前次檔案(視為未變更)而只處理a.txt; 伺服器恢復後v.txt照常更新
     let checkKept = async(env) => {
         let r2 = await run(env)
-        assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'] }))
+        assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'], same: 1 }))
         assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], ['v.txt', 'v-v1']])
         setVirtual(env, 'v.txt', 'v-v2')
         let r3 = await run(env)
-        assert.deepEqual(sortRes(r3.res), resOf({ modify: ['v.txt'] }))
+        assert.deepEqual(sortRes(r3.res), resOf({ modify: ['v.txt'], same: 1 }))
         assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], ['v.txt', 'v-v2']])
         assert.deepEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v2'], ['v.txt/v.txt', 'v-v2']])
     }
@@ -155,7 +155,7 @@ describe('fsState', function() {
 
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['z.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['z.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['Data.txt', 'v1'], ['z.txt', 'z-v2']])
         })
 
@@ -175,7 +175,7 @@ describe('fsState', function() {
 
             restoreAll()
             let r2 = await run(env, opt)
-            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], ['b.txt', 'b-v1']])
         })
 
@@ -214,13 +214,13 @@ describe('fsState', function() {
                 m = mockNth(`${env.fds.fdDwStorage}/a.txt`, code)
             }))
             assert.equal(m.hit(), 1, '替身須實際被呼叫')
-            assert.deepEqual(sortRes(r.res), resOf({ failed: [failedOf('modify', 'a.txt')] }))
+            assert.deepEqual(sortRes(r.res), resOf({ failed: [failedOf('modify', 'a.txt')], same: 1 }))
             assert.deepEqual(moveErrors(r), [[msgState, code]])
             assert.deepEqual(readFiles(env.fds.fdDwStorage), storage)
 
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], ['b.txt', 'b-v1']])
             assert.deepEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v2'], ['b.txt/b.txt', 'b-v1']])
         })
@@ -241,7 +241,7 @@ describe('fsState', function() {
 
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ modify: ['a.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], ['z.txt', 'z-v1']])
         })
 
@@ -265,7 +265,7 @@ describe('fsState', function() {
             //刪除舊名於前輪已完成而重做(至少一次語意), 新名之新增重試成功
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(sortRes(r2.res), resOf({ add: ['data.txt'], remove: ['Data.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ add: ['data.txt'], remove: ['Data.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v1'], ['z.txt', 'z-v1']])
             assert.deepEqual(readFiles(env.fds.fdResult), [['data.txt/data.txt', 'v1'], ['z.txt/z.txt', 'z-v1']])
         })
@@ -290,7 +290,7 @@ describe('fsState', function() {
 
                 restoreAll()
                 let r2 = await run(env)
-                assert.deepEqual(r2.res, resOf({ remove: ['a.txt'] }))
+                assert.deepEqual(r2.res, resOf({ remove: ['a.txt'], same: 1 }))
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), [['b.txt', 'b-v1']])
                 assert.deepEqual(readFiles(env.fds.fdResult), [['b.txt/b.txt', 'b-v1']])
             })
@@ -316,7 +316,7 @@ describe('fsState', function() {
 
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(sortRes(r2.res), resOf({ add: ['data.txt'], remove: ['Data.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ add: ['data.txt'], remove: ['Data.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v2'], ['z.txt', 'z-v1']])
         })
 
@@ -347,7 +347,7 @@ describe('fsState', function() {
             restoreAll()
             setVirtual(env, 'v.txt', 'v-v1')
             let r2 = await run(env)
-            assert.deepEqual(sortRes(r2.res), resOf({ add: ['v.txt'] }))
+            assert.deepEqual(sortRes(r2.res), resOf({ add: ['v.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v2'], ['v.txt/v.txt', 'v-v1']])
         }
 
@@ -445,7 +445,7 @@ describe('fsState', function() {
                 let m = mockNth(env.fds[key], code)
                 let r = await run(env)
                 assert.equal(m.hit(), 1, `替身須實際被呼叫(${key})`)
-                assert.deepEqual(r.res, resOf({ msgCancel: 'no difference' }), key)
+                assert.deepEqual(r.res, resOf({ msgCancel: 'no difference', same: 2 }), key)
                 assert.deepEqual(r.evs, [], key)
                 assert.deepEqual(snap(env), before, key)
                 restoreAll()
@@ -461,12 +461,12 @@ describe('fsState', function() {
 
             let r = await run(env)
             assert.equal(m.hit(), 1, '替身須實際被呼叫')
-            assert.deepEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')] }))
+            assert.deepEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')], same: 1 }))
             assert.deepEqual(snap(env), before)
 
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(r2.res, resOf({ remove: ['a.txt'] }))
+            assert.deepEqual(r2.res, resOf({ remove: ['a.txt'], same: 1 }))
         })
 
         it(`預設funModify: 移除結果夾內其他項目時子資料夾之資料夾判定讀不到狀態(${code}), 有內容者不移除而該項失敗, 內容不變; 下輪移除`, async () => {
@@ -601,12 +601,12 @@ describe('fsState', function() {
 
                 let r = await run(env)
                 checkUnseen(hits)
-                assert.deepEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')] }))
+                assert.deepEqual(r.res, resOf({ failed: [failedOf('remove', 'a.txt')], same: 1 }))
                 assert.deepEqual(r.evsAll.map((v) => [v.event, v.msg, v.code]), [['proc-remove-callfun-remove', 'can not delete the result folder', codeExp]])
                 assert.deepEqual(snap(env), before)
 
                 let r2 = await run(env)
-                assert.deepEqual(r2.res, resOf({ remove: ['a.txt'] }))
+                assert.deepEqual(r2.res, resOf({ remove: ['a.txt'], same: 1 }))
                 assert.deepEqual(readFiles(env.fds.fdResult), [['b.txt/b.txt', 'b-v1']])
             })
 
@@ -621,12 +621,12 @@ describe('fsState', function() {
                     hits = mockUnseen(`${env.fds.fdDwStorageTemp}/n.txt`, code, 1, how)
                 }))
                 checkUnseen(hits)
-                assert.deepEqual(r.res, resOf({ failed: [failedOf('add', 'n.txt')] }))
+                assert.deepEqual(r.res, resOf({ failed: [failedOf('add', 'n.txt')], same: 1 }))
                 assert.deepEqual(moveErrors(r), [[msgRestore, codeExp]])
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), storage)
 
                 let r2 = await run(env)
-                assert.deepEqual(r2.res, resOf({ add: ['n.txt'] }))
+                assert.deepEqual(r2.res, resOf({ add: ['n.txt'], same: 1 }))
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1'], ['n.txt', 'n-v1']])
                 assert.deepEqual(readFiles(env.fds.fdResult), [['a.txt/a.txt', 'a-v1'], ['n.txt/n.txt', 'n-v1']])
             })
@@ -649,7 +649,7 @@ describe('fsState', function() {
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), storage)
 
                 let r2 = await run(env)
-                assert.deepEqual(sortRes(r2.res), resOf({ add: ['data.txt'], remove: ['Data.txt'] }))
+                assert.deepEqual(sortRes(r2.res), resOf({ add: ['data.txt'], remove: ['Data.txt'], same: 1 }))
                 assert.deepEqual(readFiles(env.fds.fdDwStorage), [['data.txt', 'v2'], ['z.txt', 'z-v1']])
             })
 
@@ -748,14 +748,14 @@ describe('fsState', function() {
                         hits = mockUnseen(env.fds.fdDwStorageTemp, code, 1, how)
                     }))
                     checkUnseen(hits)
-                    assert.deepEqual(r.res, isCancel ? resOf({ msgCancel: 'no difference' }) : resOf({ add: ['a.txt'] }))
+                    assert.deepEqual(r.res, isCancel ? resOf({ msgCancel: 'no difference', same: 1 }) : resOf({ add: ['a.txt'] }))
                     assert.deepEqual(moveErrors(r), [[msgCleanTemp, codeExp]])
                     assert.deepEqual(r.infos.filter((v) => v.event === 'move-files-to-storage' && v.msg === 'done'), [])
                     assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v1']])
                     assert.deepEqual(readFiles(env.fds.fdDwStorageTemp), [['a.txt', 'a-v1']], '前提: 清空未成')
 
                     let r2 = await run(env, opt)
-                    assert.deepEqual(r2.res, resOf({ msgCancel: 'no difference' }))
+                    assert.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: 1 }))
                     assert.deepEqual(moveErrors(r2), [])
                     assert.deepEqual(readFiles(env.fds.fdDwStorageTemp), [])
                 })
@@ -837,7 +837,7 @@ describe('fsState', function() {
 
         let r = await run(env, opt)
         assert.deepEqual(r.evs, [])
-        assert.deepEqual(sortRes(r.res), resOf({ add: ['c.txt'], modify: ['a.txt'], remove: isInc ? [] : ['b.txt'] }))
+        assert.deepEqual(sortRes(r.res), resOf({ add: ['c.txt'], modify: ['a.txt'], remove: isInc ? [] : ['b.txt'], same: isInc ? 1 : 0 }))
         assert.deepEqual(moveErrors(r), [])
         assert.deepEqual(r.errors.filter((v) => v.event === 'ftp.download' && v.attempts !== undefined).map((v) => v.name), [name], '名稱過長之檔列為下載失敗')
         assert.deepEqual(readFiles(env.fds.fdDwStorage), files)
@@ -845,7 +845,7 @@ describe('fsState', function() {
 
         let r2 = await run(env, opt)
         assert.deepEqual(r2.evs, [])
-        assert.deepEqual(r2.res, resOf({ msgCancel: 'no difference' }))
+        assert.deepEqual(r2.res, resOf({ msgCancel: 'no difference', same: isInc ? 3 : 2 }))
         assert.deepEqual(readFiles(env.fds.fdDwStorage), files)
     }
 
@@ -919,7 +919,7 @@ describe('fsState', function() {
             setVirtual(env, name, 'x')
             let r = await run(env, { useExpandOnOldFiles })
             assert.deepEqual(r.evs, [])
-            assert.deepEqual(r.res, resOf({ modify: ['a.txt'] }))
+            assert.deepEqual(r.res, resOf({ modify: ['a.txt'], same: 1 }))
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'a-v2'], [name, 'kept']])
         })
 
@@ -1027,7 +1027,7 @@ describe('fsState', function() {
             assert.deepEqual(readFiles(env.fds.fdDwStorage), [['b.txt', 'b-v1']])
             restoreAll()
             let r2 = await run(env)
-            assert.deepEqual(r2.res, resOf({ add: ['a.txt'] }))
+            assert.deepEqual(r2.res, resOf({ add: ['a.txt'], same: 1 }))
         })
 
     }
