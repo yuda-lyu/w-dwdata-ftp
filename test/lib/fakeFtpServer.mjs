@@ -24,7 +24,8 @@ import path from 'path'
  * @param {String} [opt.failLsText=''] 輸入failLs回覆550時附加之文字字串，用以模擬伺服器於錯誤回覆內帶入帳密等外來文字，預設''
  * @param {String} [opt.quitText=''] 輸入QUIT回覆221時附加之文字字串，用以模擬伺服器於道別回覆內帶入帳密等外來文字，預設''
  * @param {Array} [opt.virtual=[]] 輸入虛擬檔案陣列，各元素為{ name, content, fail }，列舉根目錄時附加於清單(name原樣回報，可為任意字串，不得含換行)，MLST、SIZE、RETR依名稱回應其內容，fail為true時RETR回覆425；不讀寫實體檔案，預設[]
- * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、關閉伺服器函數close與執行期變更故障設定之函數setFault(物件，鍵同failRetr、failRetrTimes、failLs，未給之鍵不變)
+ * @param {Function} [opt.onCmd=null] 輸入收到各指令時(處理與回覆之前)之同步通知函數，格式為(cmd, arg)=>{}，供核對客戶端送出之指令與於指定指令當下注入事件，僅normal模式，預設null
+ * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、關閉伺服器函數close與執行期變更故障設定之函數setFault(物件，鍵同failRetr、failRetrTimes、failLs、onCmd，未給之鍵不變)
  */
 let fakeFtpServer = async (opt = {}) => {
 
@@ -54,6 +55,7 @@ let fakeFtpServer = async (opt = {}) => {
         failLsText: typeof opt.failLsText === 'string' ? opt.failLsText : '',
         quitText: typeof opt.quitText === 'string' ? opt.quitText : '',
         virtual: Array.isArray(opt.virtual) ? opt.virtual : [],
+        onCmd: typeof opt.onCmd === 'function' ? opt.onCmd : null,
     }
 
     //findVirtual, 依指令之路徑引數找虛擬檔案: 先比原樣('./name'或'name'), 再比解析後之路徑(解析為根目錄者不比)
@@ -133,6 +135,9 @@ let fakeFtpServer = async (opt = {}) => {
     let handleCmdNormal = async (socket, state, line) => {
         let cmd = line.split(' ')[0].toUpperCase()
         let arg = line.slice(cmd.length + 1)
+        if (fault.onCmd !== null) {
+            fault.onCmd(cmd, arg)
+        }
         if (cmd === 'FEAT') {
             socket.write('211-Features:\r\n MLST\r\n SIZE\r\n211 End\r\n')
         }
@@ -374,6 +379,9 @@ let fakeFtpServer = async (opt = {}) => {
         }
         if ('virtual' in o) {
             fault.virtual = Array.isArray(o.virtual) ? o.virtual : []
+        }
+        if ('onCmd' in o) {
+            fault.onCmd = typeof o.onCmd === 'function' ? o.onCmd : null
         }
     }
 

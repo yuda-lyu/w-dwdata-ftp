@@ -9,7 +9,7 @@ import { setup, run, resOf, failedOf, sortRes, readFiles, readIds, md5Str, mockF
 import { mkMountLink, rmMountLink } from './lib/mountLink.mjs'
 
 
-//規格(sgud/rule/rulebook.md之R-FSE-01、R-FSE-02、R-FSE-04): wsemi之檔案函數(fsCreateFolder、fsCleanFolder等)失敗時回傳{ error }而不拋錯, WDwdataFtp之預設函數須檢查回傳,
+//規格(sgud/rule/rulebook_fs.md之R-FSE-01、R-FSE-02、R-FSE-04): wsemi之檔案函數(fsCreateFolder、fsCleanFolder等)失敗時回傳{ error }而不拋錯, WDwdataFtp之預設函數須檢查回傳,
 //失敗即以wsemi之chkFsResult拋出本套件之固定訊息(不帶路徑), 系統錯誤碼設於code; 以fs直接操作者亦為固定訊息並帶原錯誤之code(沒有者不設; genFixedErr):
 //error事件與srLog.error之紀錄(逐項函數、下載階段、move-files-to-storage)有系統錯誤碼時另有code欄, 本輪結果failed之各項只有訊息
 //1. 預設funAdd、funModify建立結果夾或移除結果夾舊檔失敗: 該項列failed、不進fdDwCurrent、不搬入fdDwStorage, 其餘項照常處理, 下輪排除原因後重試成功

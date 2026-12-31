@@ -54,25 +54,25 @@ import genCallSrLog from './genCallSrLog.mjs'
  * 預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為`fdResult/<id>`內之暫存檔，再改名取代`<id>`(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
  * 寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；`fdResult/<id>`為連結資料夾，或`<id>/<id>`位置為資料夾者，該項失敗
  *
- * 主鍵值(檔名)用於組本機路徑前檢查(wsemi之isFileName與isPathInside)：字串化後須非空、非'.'與'..'、不含'/'、反斜線與NUL，Windows另不含冒號、< > " | ? *與控制字元(0x01～0x1F)，尾端不為點或空白，且不為保留裝置名(CON、NUL、COM1等，含加副檔名者)，且組出之路徑嚴格位於該資料夾內；
- * 不合者預設funAdd、funModify、funRemove拋固定訊息使該項列失敗，其他項照常；例外：主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者，於比對階段取消該輪，不列入failed(w-data-scheduler之行為，msgCancel為'error at proc-compare')；儲存與暫存資料夾之既有檔照原名操作(非Windows含反斜線之舊檔名亦可)，但不跳出該資料夾
+ * 主鍵值(檔名)用於組本機路徑前檢查(wsemi之isFileName與isPathInside)：字串化後須非空、非'.'與'..'、不含'/'、反斜線、NUL、冒號、< > " | ? *與控制字元(0x01～0x1F)，尾端不為點或空白，且不為保留裝置名(CON、NUL、COM1等，含加副檔名者)，各平台同一規則，且組出之路徑嚴格位於該資料夾內；
+ * 不合者預設funAdd、funModify、funRemove拋固定訊息使該項列失敗，其他項照常；例外：主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者，於比對階段取消該輪，不列入failed(w-data-scheduler之行為，msgCancel為'error at proc-compare')；儲存與暫存資料夾之既有檔照原名操作(非Windows含反斜線之舊檔名亦可)，但不跳出該資料夾；預設funRemove於非Windows另收其餘現已不能新建之名稱(如'a:b'、'x.'、'nul.txt')，以刪除舊版寫入之結果夾
  *
  * 檔名僅大小寫不同於前輪者(不分大小寫之檔案系統如Windows，是否同一本機檔由檔案系統認定)：增量模式沿用本機既有檔名為id(下載檔一併改名，被占用時重試，仍失敗則取消本輪；srLog.info記keep-local-name)，故只於內容變更時處理；
  * 全量模式視為舊名刪除與新名新增，下載失敗者以原名沿用前次檔案(視為未變更)，funAdd失敗者不以舊名檔當新名之前次檔案，funRemove失敗者fdDwStorage保留原名舊檔且本輪不存新名檔(下輪兩者一併再處理；於再處理前伺服器移除該檔或改回原名時，不會再以新名呼叫funRemove)
  *
  * 下載階段：逐檔下載，某檔失敗時重新連線後重試(opt.retry)，重試用盡之檔不視為整輪失敗，僅不納入本輪新下載檔案(全量模式沿用fdDwStorage內前次檔案，視為未變更，不會被當成已刪除；讀不到有無前次檔案者取消該輪)；連線、ls失敗或全部檔案皆失敗則取消該輪，詳見downloadFiles
  *
- * 伺服器回報之名稱不能原樣存為本機檔名者(判準見downloadFiles)不下載、不寫入任何檔；全量模式下fdDwStorage第1層若有指向同一本機檔之前次檔案(Windows檔名不分大小寫，其他平台須完全相同)，同樣沿用之(視為未變更)。Windows上fdDwStorage內既有而名稱為保留裝置名或尾端為點或空白之檔(舊版寫入)不能複製進fdDwStorageTemp：全量模式下須沿用、還原或補回此類檔時留在原處不動，不取消該輪，其他檔照常；伺服器不再列出者，預設funRemove使該項每輪列失敗並保留該檔，須自行刪除該檔與fdResult內之同名資料夾
+ * 伺服器回報之名稱不能原樣存為本機檔名者(判準見downloadFiles)不下載、不寫入任何檔；全量模式下fdDwStorage第1層若有指向同一本機檔之前次檔案(Windows檔名不分大小寫，其他平台須完全相同)，同樣沿用之(視為未變更)。Windows上fdDwStorage內既有而名稱為保留裝置名或尾端為點或空白之檔(舊版寫入)不能複製進fdDwStorageTemp：全量模式下須沿用、還原或補回此類檔時留在原處不動，不取消該輪，其他檔照常；伺服器不再列出者，預設funRemove使該項每輪列失敗並保留該檔，須自行刪除該檔與fdResult內之同名資料夾。非Windows上此類檔(含名稱有冒號、< > " | ? *或控制字元者)：伺服器仍列出者於全量模式照舊沿用而不再下載其變更，不再列出者照常刪除
  *
  * 主階段(funAdd、funModify、funRemove)逐項處理，某項拋錯或reject不中止本輪，其餘項照常處理(w-data-scheduler 1.0.77起)。是否處理成功以排程器交來之本輪結果success為準(與w-dwdata-builder更新fdDwCurrent一致)：未列於success之新增/變更檔不會搬入fdDwStorage，未列於success之刪除檔不會自fdDwStorage移除，含處理失敗者，以及函數成功而其後排程器之任務狀態更新失敗者(列於failed，msg為'failed to update task state')；下輪比對仍有差異而再處理，故為至少一次語意，funAdd、funModify、funRemove須可重複執行
  *
  * @param {Object} st 輸入設定FTP連線資訊物件，使用預設下載函數時須為一般物件，於呼叫當下讀取各鍵一次並檢測，無效即於建立任一資料夾前reject固定訊息(如'invalid st: must be a readable object'、'invalid st.hostname: must be a non-empty string')，詳見downloadFiles；自給opt.funDownload時不使用不檢測
  * @param {String} [st.transportation='FTP'] 輸入傳輸協定字串，可選'FTP'、'SFTP'，預設'FTP'
- * @param {String} [st.hostname=''] 輸入hostname字串，預設''
+ * @param {String} st.hostname 輸入hostname字串，使用預設下載函數時必給且須為非空字串，無效即於建立任一資料夾前reject；自給opt.funDownload時不使用亦不檢測
  * @param {Integer} [st.port=21|22] 輸入port正整數，當transportation='FTP'預設21，當transportation='SFTP'預設22
- * @param {String} [st.username=''] 輸入帳號字串，預設''
- * @param {String} [st.password=''] 輸入密碼字串，預設''
- * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾
+ * @param {String} st.username 輸入帳號字串，使用預設下載函數時必給且須為非空字串，無效即於建立任一資料夾前reject；自給opt.funDownload時不檢測，只用於遮罩錯誤紀錄
+ * @param {String} st.password 輸入密碼字串，使用預設下載函數時必給且須為非空字串，無效即於建立任一資料夾前reject；自給opt.funDownload時不檢測，只用於遮罩錯誤紀錄
+ * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾，undefined與null視為未給；使用預設下載函數時其他非字串者於建立任一資料夾前reject固定訊息'invalid st.fdIni: must be a string'
  * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，詳見downloadFiles；使用預設下載函數時屬寫入目標，於建立任一資料夾前檢查，不合即reject固定訊息(不含路徑)：給了而無效(非原始字串、空字串、純空白、含NUL字元)為'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴)為opt.fdDwStorageTemp或其內者為'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'，為其餘7個工作資料夾之任一或其內者為'invalid st.fdDownloadTemp: must be outside of the working folders'，實際位置無從判定(懸空連結、無權限)者為'invalid st.fdDownloadTemp: must be a path whose real location can be read'；可包含工作資料夾(如為其共同之上層)。undefined與null視為未給(用w-ftp之預設'./_wftpDownloadTemp'，同受上述檢查)。自給opt.funDownload時不讀不檢查
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為影響刪除任務之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、純空白、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.<鍵>: must be a non-empty string'、'invalid opt.<鍵>: must be a non-blank string'(純空白)、'invalid opt.<鍵>: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid opt.<鍵>: must not contain a NUL character'(不含輸入值，不改用預設)，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設。8個工作資料夾(含未給而取預設者)另須依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)互不相同且互不包含，否則於建立任一資料夾前reject固定訊息'invalid working folders: they must not be the same or contain one another'，任一夾之實際位置無從判定(懸空連結、無權限)者reject固定訊息'invalid working folders: they must be paths whose real location can be read'(皆不含路徑)，預設{}
  * @param {Boolean} [opt.useExpandOnOldFiles=false] 輸入來源檔案是否僅為增量檔案布林值，預設false
@@ -381,9 +381,10 @@ let WDwdataFtp = async(st, opt = {}) => {
         })
     }
 
-    //getFpItem, getFpLocal, 本套件凡以主鍵值或檔名組本機路徑皆經此二者(單一擁有者chkServerName), 不合者回null:
-    //getFpItem用於結果夾、其來源檔與索引檔(嚴), getFpLocal用於儲存與暫存資料夾之既有檔(非Windows容許含反斜線之舊檔名)
+    //getFpItem, getFpItemPrev, getFpLocal, 本套件凡以主鍵值或檔名組本機路徑皆經此三者(單一擁有者chkServerName), 不合者回null:
+    //getFpItem用於要新建之結果夾、其來源檔與索引檔(嚴, 各平台同一規則), getFpItemPrev用於要刪除之既有結果夾(依平台), getFpLocal用於儲存與暫存資料夾之既有檔(非Windows容許含反斜線之舊檔名)
     let getFpItem = chkServerName.getFpItem
+    let getFpItemPrev = chkServerName.getFpItemPrev
     let getFpLocal = chkServerName.getFpLocal
 
     //extIndex, 索引檔(hash檔)之副檔名, fdDwAttime與fdDwCurrent內各項為<主鍵值>.json(w-dwdata-builder之約定)
@@ -573,7 +574,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             //fp
             let fp = getFpItem(fdDwAttime, v.id, extIndex) //v.id雖為檔名但視為id使用, fdDwAttime與fdDwCurrent內檔案皆為對應hash檔案
 
-            //check, 不能作為單一檔名之id不寫檔: 有變更者由逐項函數列failed, 無變更者(fdDwStorage內既有之保留裝置名與尾端點或空白者)不影響本輪
+            //check, 不能作為單一檔名之id不寫檔: 有變更者由逐項函數列failed, 無變更者(fdDwStorage內既有而現已不能新建之名稱)不影響本輪
             if (fp === null) {
                 return
             }
@@ -626,7 +627,7 @@ let WDwdataFtp = async(st, opt = {}) => {
     //funRemoveDef
     let funRemoveDef = async(v) => {
 
-        let fd = getFpItem(fdResult, v.id)
+        let fd = getFpItemPrev(fdResult, v.id)
         if (fd === null) {
             throw new Error(msgKey)
         }

@@ -138,7 +138,7 @@ describe('writeTarget', function() {
 
     }
 
-    //規格(sgud/rule/rulebook.md之R-WT-01): 純空白之資料夾路徑屬給了而無效, 不建立亦不清空任何資料夾; 未拒時指向工作目錄下名稱為空白之資料夾, 作fdDwStorageTemp者於下載前被清空, 作fdDwStorage者於全量模式被同步刪除
+    //規格(sgud/rule/rulebook_path.md之R-WT-01): 純空白之資料夾路徑屬給了而無效, 不建立亦不清空任何資料夾; 未拒時指向工作目錄下名稱為空白之資料夾, 作fdDwStorageTemp者於下載前被清空, 作fdDwStorage者於全量模式被同步刪除
     //改前照值使用者只有fdDwStorageTemp、fdDwStorage、fdResult、st.fdDownloadTemp與downloadFiles第2參數; 其餘5鍵原已由w-dwdata-builder以同一訊息拒絕, 但拒絕前已建立其他資料夾, 故各鍵另驗拒絕先於任何建夾(見上)
     for (let [title, blank] of [['半形空格', '  '], ['全形空格', '\u{3000}']]) {
 

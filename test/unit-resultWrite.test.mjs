@@ -6,7 +6,7 @@ import w from 'wsemi'
 import { setup, run, resOf, failedOf, sortRes, readFiles, readIds, md5Str } from './lib/wdEnv.mjs'
 
 
-//規格(sgud/rule/rulebook.md之R-FSE-04): 預設funAdd與funModify先寫新結果(結果夾內暫存檔再改名取代), 成功後才移除結果夾內其他項目;
+//規格(sgud/rule/rulebook_fs.md之R-FSE-04): 預設funAdd與funModify先寫新結果(結果夾內暫存檔再改名取代), 成功後才移除結果夾內其他項目;
 //寫入(含中途)失敗時既有結果逐位元組不變、該項failed、不進fdDwCurrent, 不留暫存檔; 改名遇占用類錯誤重試, 其他錯誤不重試; 結果夾為連結者該項failed
 describe('resultWrite', function() {
 

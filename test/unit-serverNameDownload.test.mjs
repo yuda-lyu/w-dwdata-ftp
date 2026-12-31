@@ -160,19 +160,19 @@ describe('serverNameDownload', function() {
     let winChars = ['ESCq?.txt', 'ESCs*.txt', 'ESClt<.txt', 'ESCgt>.txt', 'ESCdq".txt', 'ESCpipe|.txt']
     let winCtrls = ['ESCctl\u{0001}.txt', 'ESCtab\t.txt', 'ESCus\u{001F}.txt']
 
-    //hostileCases, 依傳輸協定列出伺服器回報之名稱, everywhere於各平台皆拒, winOnly僅Windows拒(其他平台為合法檔名), accepted各平台皆收
+    //hostileCases, 依傳輸協定列出伺服器回報之名稱, unsafe為會跳出目標資料夾或非單一名稱者, unsavable為Windows不能原樣儲存者, 兩者於各平台皆拒; accepted各平台皆收
     let hostileCases = (env, transportation) => {
         let abs = path.resolve(env.fdSbx, 'ESCabs.txt') //沙盒內之絕對路徑(Windows含磁碟代號與反斜線)
         let absSlash = path.resolve(env.fdSbx, 'ESCfs.txt').split(path.sep).join('/')
-        let everywhere = ['../ESC1.txt', 'a/../../ESC3.txt', '../../ESC5.txt', '/ESCroot.txt', 'sub/ESCsub.txt', absSlash, abs, '..\\ESC2.txt', 'x\\..\\..\\ESC4.txt']
-        let winOnly = ['C:ESCrel.txt', 'q:ESCq.txt', 'ESCads.txt:s1', 'ESCdot.txt.', 'ESCdots...', '...', 'CON', 'nul.txt', 'aux.c', 'COM1', 'LPT9.log', 'CONIN$', ...winChars]
+        let unsafe = ['../ESC1.txt', 'a/../../ESC3.txt', '../../ESC5.txt', '/ESCroot.txt', 'sub/ESCsub.txt', absSlash, abs, '..\\ESC2.txt', 'x\\..\\..\\ESC4.txt']
+        let unsavable = ['C:ESCrel.txt', 'q:ESCq.txt', 'ESCads.txt:s1', 'ESCdot.txt.', 'ESCdots...', '...', 'CON', 'nul.txt', 'aux.c', 'COM1', 'LPT9.log', 'CONIN$', ...winChars]
         if (transportation === 'SFTP') {
             //FTP之列表解析修剪首尾空白、非ASCII之名稱經FTP傳遞會變形, 故僅SFTP測尾端空白、空字串、上標數字與控制字元
-            everywhere = [...everywhere, '']
-            winOnly = [...winOnly, 'ESCsp.txt ', 'com².dat', ...winCtrls]
+            unsafe = [...unsafe, '']
+            unsavable = [...unsavable, 'ESCsp.txt ', 'com².dat', ...winCtrls]
         }
         let accepted = ['ESCCONSOLE.txt', 'ESC.nulx', '.ESChidden', 'ESC..mid']
-        return { everywhere, winOnly, accepted }
+        return { rejected: [...unsafe, ...unsavable], accepted }
     }
 
     let sentinels = {
@@ -189,10 +189,9 @@ describe('serverNameDownload', function() {
 
         it(`downloadFiles(${transportation}): 伺服器回報之不合名稱不下載、目標資料夾外無任何寫入, 列入failed而不回顯名稱, 其餘照常下載`, async function() {
             let env = await setup('mix', transportation, { sentinels })
-            let { everywhere, winOnly, accepted } = hostileCases(env, transportation)
-            let names = [...everywhere, ...winOnly, 'ESCcase.txt', ...accepted, 'ESCCASE.TXT']
+            let { rejected, accepted } = hostileCases(env, transportation)
+            let names = [...rejected, 'ESCcase.txt', ...accepted, 'ESCCASE.TXT']
             env.srv.setFault({ virtual: names.map((n) => virtualOf(n)) })
-            let rejected = isWin ? [...everywhere, ...winOnly] : everywhere
             let clash = isWin ? ['ESCcase.txt', 'ESCCASE.TXT'] : []
             let kept = names.filter((n) => !rejected.includes(n) && !clash.includes(n))
             let before = snapshot(env.fdSbx)

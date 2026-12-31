@@ -9,7 +9,7 @@ import removeAndChk from '../src/removeAndChk.mjs'
 import { setup, run, resOf, failedOf, sortRes, readFiles, readIds, mockFs } from './lib/wdEnv.mjs'
 
 
-//規格(sgud/rule/rulebook.md之R-FSE-06): 以「有無檔案」決定刪除、覆寫、改名或沿用前次檔案者, 讀不到狀態(無權限、被占用等)不得當成不存在:
+//規格(sgud/rule/rulebook_fs.md之R-FSE-06): 以「有無檔案」決定刪除、覆寫、改名或沿用前次檔案者, 讀不到狀態(無權限、被占用等)不得當成不存在:
 //1. 下載階段(本機既有檔名之認定、沿用前次檔案)讀不到者以固定訊息取消本輪, 不進入比對與鏡像同步
 //2. 搬移階段(還原、補回)讀不到者記錄move-files-to-storage之錯誤(固定訊息與系統錯誤碼), 不執行鏡像同步
 //3. 失敗檔之殘檔讀不到者視為仍在, 照既有之次數與間隔重試, 用盡即整輪失敗

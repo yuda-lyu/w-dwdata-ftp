@@ -1,8 +1,8 @@
 //本模組為外來名稱(伺服器回報之檔名, 以及作為本機路徑一段之主鍵值)用於本機路徑前之檢查(單一擁有者, 規則R-SN-01～R-SN-03、R-SN-05、R-PK-01);
 //單一名稱與落點之判定用wsemi之isFileName與isPathInside, 本模組只持有本套件之組合與比對規則:
-//  伺服器檔名以isFileName(win32Strict)判定(非空字串、非'.'與'..'、不含'/'、反斜線與NUL; Windows另拒冒號、< > " | ? *、控制字元、尾端之點與空白、保留裝置名(含加副檔名者));
-//  主鍵值以同一判準判定(惟先字串化), 由wsemi拒絕建立者先以固定訊息回報; Windows上僅大小寫不同之兩檔由splitNames拒之;
-//  儲存與暫存資料夾內之既有檔不設win32Strict(舊版寫入之此類檔須能認出與刪除), 惟不得以該名稱新建(isCreatable);
+//  要新建之名稱(伺服器檔名、主鍵值; 主鍵值先字串化)以isNewName判定, 各平台同一規則(dspec輸入參數之檢測機制S4: 不隨執行環境改變): 非空字串、非'.'與'..'、不含'/'、反斜線與NUL、
+//  冒號、< > " | ? *、控制字元、尾端之點與空白、保留裝置名(含加副檔名者); Windows上僅大小寫不同之兩檔由splitNames拒之;
+//  既有之項目依平台判定(舊版寫入之此類檔須能認出與刪除): 儲存與暫存資料夾內之檔用isLocalName、namesKeep、isCreatable(能否以該名稱再寫一份), 待刪除之結果夾用getFpItemPrev;
 //  組出之本機路徑另以isPathInside核對須嚴格位於目標資料夾內; 拒絕訊息為固定詞彙, 不回顯名稱
 //反斜線於非Windows亦拒(isFileName之基本規則): 下載後處理名稱之各層不保證把它當一般字元
 import path from 'path'
@@ -48,6 +48,12 @@ let isNameFit = (name, platform = process.platform) => {
 }
 
 
+//isNewName, 名稱能否用於新建檔案或資料夾: 平台固定為win32並採嚴格模式, 故各平台同一規則
+let isNewName = (name) => {
+    return isFileName(name, { platform: 'win32', win32Strict: true })
+}
+
+
 //splitNames, 分類伺服器回報之檔名, 供下載前判定: items為可下載者{ name, fp }(fp為核對通過之本機絕對路徑, 下載與清除殘檔即使用此值),
 //  invalid為無法原樣存於fd內之名稱, clash為Windows上僅大小寫不同而落在同一本機檔之各名稱(全部不下載, 完全相同之重複列舉不算); 各陣列保留原順序
 let splitNames = (fd, names, platform = process.platform, pm = path) => {
@@ -59,7 +65,7 @@ let splitNames = (fd, names, platform = process.platform, pm = path) => {
     let items = []
     let invalid = []
     for (let name of names) {
-        if (!isstr(name) || !isFileName(name, { platform, win32Strict: true })) { //伺服器名稱須為字串(isFileName另收數字)
+        if (!isstr(name) || !isNewName(name)) { //伺服器名稱須為字串(isFileName另收數字)
             invalid.push(name)
             continue
         }
@@ -127,11 +133,18 @@ let getFpInside = (fd, fn, pm) => {
 }
 
 
-//getFpItem, 以主鍵值組資料夾fd內之路徑: 字串化後須通過isFileName(檢查對象為主鍵值本身, ext為其後所接之副檔名; 設win32Strict, 同伺服器檔名);
+//getFpItem, 以主鍵值組資料夾fd內之路徑, 供新建: 字串化後須通過isNewName(檢查對象為主鍵值本身, ext為其後所接之副檔名);
 //回傳核對通過之絕對路徑, 否則null
-let getFpItem = (fd, id, ext = '', platform = process.platform, pm = path) => {
+let getFpItem = (fd, id, ext = '', pm = path) => {
     let name = String(id)
-    return isFileName(name, { platform, win32Strict: true }) ? getFpInside(fd, `${name}${ext}`, pm) : null
+    return isNewName(name) ? getFpInside(fd, `${name}${ext}`, pm) : null
+}
+
+
+//getFpItemPrev, 以主鍵值組資料夾fd內既有項目之路徑, 供刪除: 判準依平台, 舊版於非Windows以現已不能新建之名稱(如'a:b')寫入者須能刪除, 否則該項每輪皆刪除失敗; Windows與getFpItem同
+let getFpItemPrev = (fd, id, platform = process.platform, pm = path) => {
+    let name = String(id)
+    return isFileName(name, { platform, win32Strict: true }) ? getFpInside(fd, name, pm) : null
 }
 
 
@@ -154,6 +167,7 @@ let chkServerName = {
     isCreatable,
     isLocalName,
     getFpItem,
+    getFpItemPrev,
     getFpLocal,
 }
 

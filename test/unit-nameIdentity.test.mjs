@@ -7,7 +7,7 @@ import downloadFiles from '../src/downloadFiles.mjs'
 import { setup, run, resOf, failedOf, sortRes, readFiles, readIds, md5Str, mockFs } from './lib/wdEnv.mjs'
 
 
-//規格(sgud/rule/rulebook.md之R-DL-13、R-WD-03、R-WD-07、R-WD-08):
+//規格(sgud/rule/rulebook_download.md之R-DL-13、rulebook_task.md之R-WD-03、R-WD-07、R-WD-08):
 //1. 一次列舉內完全相同之名稱(含FTP列表解析修剪首尾空白後相同者)只下載一次, 後次不會刪掉前次成功之檔
 //2. 名稱__proto__等任意字串之檔, 未處理成功者不搬入fdDwStorage且下輪重試
 //3. Windows上伺服器跨輪僅改檔名大小寫(同一本機檔): 增量模式沿用本機既有檔名(視為同一檔之變更或未變更, 不重複判為新增);

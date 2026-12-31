@@ -146,6 +146,107 @@ describe('timeRound', function() {
         })
     })
 
+    it('重新連線期間到期而連線成功者, 不下載該檔(伺服器未收到下載請求), 該檔列failed, 已完成之檔照常交出, 連線照常關閉', async function() {
+        env.srv.setFault({ failRetr: 'b.txt', failRetrTimes: 1 })
+        let cmds = []
+        let r = await dw({ retry: 3, retryInterval: 1, timeRound: hour }, (e) => {
+            if (e.type === 'retry') { //其後之指令皆屬重新連線
+                env.srv.setFault({
+                    onCmd: (cmd, arg) => {
+                        cmds.push(cmd)
+                        if (cmd === 'STAT') {
+                            mock.timers.tick(hour) //重新連線以列舉驗證, 於其回覆前到期
+                        }
+                    },
+                })
+            }
+        })
+        assert.deepEqual(r, {
+            names: ['a.txt'],
+            failed: [
+                { name: 'b.txt', rpath: './b.txt', attempts: 1, msg: `${msg425}, timeRound exceeded` },
+                { name: 'c.txt', rpath: './c.txt', attempts: 0, msg: 'timeRound exceeded' },
+            ],
+            types: ['ls', 'attempt', 'done', 'attempt', 'fail', 'retry', 'reconnect-true', 'giveup', 'expired'],
+            folder: ['a.txt'],
+        })
+        assert.deepEqual({
+            ls: cmds.filter((v) => v === 'STAT').length,
+            download: cmds.filter((v) => ['RETR', 'SIZE', 'MLST', 'PASV'].includes(v)),
+            quit: cmds.filter((v) => v === 'QUIT').length,
+        }, { ls: 1, download: [], quit: 1 })
+    })
+
+    it('前一檔重試用盡後, 為次一檔重新連線期間到期而連線成功者, 該檔attempts為0且不下載', async function() {
+        env.srv.setFault({ failRetr: 'b.txt', failRetrTimes: 1 })
+        let cmds = []
+        let r = await dw({ retry: 0, timeRound: hour }, (e) => {
+            if (e.type === 'giveup' && e.name === 'b.txt') {
+                env.srv.setFault({
+                    onCmd: (cmd) => {
+                        cmds.push(cmd)
+                        if (cmd === 'STAT') {
+                            mock.timers.tick(hour)
+                        }
+                    },
+                })
+            }
+        })
+        assert.deepEqual({ names: r.names, failed: r.failed, retr: cmds.includes('RETR'), stat: cmds.includes('STAT') }, {
+            names: ['a.txt'],
+            failed: [
+                { name: 'b.txt', rpath: './b.txt', attempts: 1, msg: msg425 },
+                { name: 'c.txt', rpath: './c.txt', attempts: 0, msg: 'timeRound exceeded' },
+            ],
+            retr: false,
+            stat: true,
+        })
+    })
+
+    //時限自列舉完成起算: 列舉完成後、第一檔下載前之工作(紀錄函數、名稱檢查後之通知)所耗時間計入時限
+    let spends = [
+        ['列舉完成之紀錄(srLog.info之ftp.ls)', (tick) => ({
+            srLog: {
+                info: (v) => {
+                    if (v.event === 'ftp.ls') {
+                        tick()
+                    }
+                },
+            },
+        }), () => {}],
+        ['名稱檢查後之通知(onTrace之ls)', () => ({}), (tick) => (e) => {
+            if (e.type === 'ls') {
+                tick()
+            }
+        }],
+    ]
+    for (let [title, mkOpt, mkEvent] of spends) {
+        it(`時限自列舉完成起算: ${title}耗盡時限者, 各檔皆不下載`, async function() {
+            let cmds = []
+            env.srv.setFault({ onCmd: (cmd) => cmds.push(cmd) })
+            let tick = () => mock.timers.tick(hour)
+            let r = await dw({ retry: 0, timeRound: hour, ...mkOpt(tick) }, mkEvent(tick) || (() => {}))
+            assert.deepEqual({ err: r.err, attempts: r.failed.map((v) => [v.name, v.attempts, v.msg]), types: r.types, retr: cmds.includes('RETR') }, {
+                err: 'all 3 files failed to download: timeRound exceeded',
+                attempts: ['a.txt', 'b.txt', 'c.txt'].map((name) => [name, 0, 'timeRound exceeded']),
+                types: ['ls', 'expired'],
+                retr: false,
+            })
+        })
+    }
+
+    it('列舉本身之耗時不計入時限', async function() {
+        env.srv.setFault({
+            onCmd: (cmd) => {
+                if (cmd === 'STAT') {
+                    mock.timers.tick(10 * hour)
+                }
+            },
+        })
+        let r = await dw({ retry: 0, timeRound: hour })
+        assert.deepEqual({ names: r.names, failed: r.failed }, { names: ['a.txt', 'b.txt', 'c.txt'], failed: [] })
+    })
+
     it('剩餘時限恰為0即為到期, 其後之檔不下載(時限為最小有效值1毫秒者亦同)', async function() {
         let r = await dw({ retry: 0, timeRound: 1 }, (e) => {
             if (e.type === 'done') {

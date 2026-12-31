@@ -1,0 +1,58 @@
+# 規則帳本:名稱、主鍵與路徑之檢查
+
+本檔為 `rulebook.md` 之分冊(2026-12-30 起,只搬移),總說明與索引見該檔.內文之「本檔」「上節」「下表」等為拆分前之說法,所引之條號與節依索引找到所在之檔.
+
+## 5. 伺服器回報之名稱用於本機路徑(`src/chkServerName.mjs`)
+
+> 需求出處:排程第 718 項;第 728 項起單一名稱與落點之判定改用 wsemi(1.9.86)之 `isFileName`、`isPathInside`,本套件只持有組合規則(單一擁有者 `src/chkServerName.mjs`),不自寫同類判定。反斜線於各平台皆拒(`isFileName` 基本規則;下游處理名稱之各層不保證把它當一般字元)。w-ftp 之判準不再作為依據。
+> 站點全集(伺服器回報之名稱成為本機路徑):①`src/downloadFiles.mjs` 之下載目標與清除殘檔(只用 `splitNames` 核對通過之 `fp`);②`src/WDwdataFtp.mjs` 之沿用前次檔案與本機同檔認定(`getNameLocal`;`failed[].name` 僅含核對通過之名稱,其餘取自本機列舉;名稱被拒者依 R-SN-05;組路徑另經 R-PK-01 之 `getFpLocal`)。其餘本機路徑之名稱取自本機列舉或依 R-PK-01 檢查。盤點指令:`git grep -nE "\$\{fd[A-Za-z]*\}/|path\.(resolve|join)\(|pm\.resolve\(" -- src`,新增之站點須屬上列之一或名稱取自本機。
+
+| 條號 | 規則 | 判準 / 對應測試(`test/unit-serverName.test.mjs`、`test/unit-serverNameDownload.test.mjs`) | 狀態 |
+|---|---|---|---|
+| R-SN-01 | 名稱須為字串且為單一名稱(各平台):非空字串、非 `.`、`..`、不含 `/`、`\`、NUL(`splitNames` 以 `isstr` 加 `isNewName`,即 `isFileName(…, { platform: 'win32', win32Strict: true })`;`isFileName` 另收數字,故須保留 `isstr`) | 「規則R-SN-01」 | 已做 |
+| R-SN-02 | **各平台同一規則**(dspec 輸入參數之檢測機制 S4:以外部值作為路徑之一段者,判定不隨執行環境改變;晚於 1.1.94),另拒:`:`、`< > " \| ? *`、控制字元(0x01～0x1F)、尾端之點或空白、保留裝置名(`CON`、`PRN`、`AUX`、`NUL`、`COM0-9¹²³`、`LPT0-9¹²³`、`CONIN$`、`CONOUT$`,不分大小寫,含加副檔名;主名尾端空白先修剪再比),即 `isFileName` 之 `platform: 'win32'` 加 `win32Strict`(`isNewName`,要新建之名稱之單一判定)。只限要新建之名稱:既有檔之判定(`isLocalName`、`namesKeep`、`isCreatable`)、大小寫(R-SN-03)與長度(R-SN-06)仍依平台 | 「規則R-SN-02」三案(含以 `process.platform` 取代值驗不隨執行環境改變);整合:`unit-serverNameDownload` 之敵意名稱(各平台同一期望)與「含Windows不允許字元之名稱…不取消本輪」兩模式 | 已做 |
+| R-SN-03 | 組出之本機絕對路徑須嚴格位於 `fdDwStorageTemp` 內(`isStrictInside`:wsemi `isPathInside`,含 NUL 者先以 U+FFFD 代之),下載與清除殘檔即使用核對通過之該值;Windows 上僅大小寫不同之各名稱**全部**拒(比對鍵逐字元轉小寫、長度改變者保留原字元),完全相同之重複列舉不算 | 「規則R-SN-03」「splitNames」三案「fold」 | 已做;macOS 之大小寫與 Unicode 正規化衝突、NTFS 8.3 短名不處理 |
+| R-SN-04 | 不合之名稱:不下載、不寫入亦不刪除任何檔;列入 `failed`(`{ name: '', rpath: '', attempts: 0, msg }`,固定訊息兩種:`invalid name from the server: …`、`invalid names from the server: must not differ only in letter case`),排於下載失敗者之後;名稱**不回顯**於 `failed`、`srLog`、`onTrace`、錯誤訊息;`srLog.error` 紀錄 `{ event: 'ftp.syncToLocal', length, msg }`,`onTrace` 通知 `reject`({ num });其餘檔案照常下載,全部失敗依 R-DL-04。不採整次失敗:`{ files, failed }` 已能表達部分失敗(R-DL-03),單一名稱不阻擋其餘檔案之每一輪 | 「不合名稱不下載…」「下載會失敗時亦不嘗試下載」「名稱皆被拒時整輪失敗」「名稱被拒者與下載失敗者並存」(SFTP、FTP 各一) | 已做 |
+| R-SN-05 | `WDwdataFtp` 全量模式:名稱被拒者僅沿用 `fdDwStorage` **第 1 層**內**指向同一本機檔**之前次檔案(`namesKeep`:Windows 逐字元轉小寫比對,其他平台完全相同;不能作為單一檔名(`isFileName`,含 `\` 者)之本機檔名不取);組路徑之名稱取自本機列舉,伺服器回報之名稱只用於比對;紀錄只含數量(`{ event: 'keep-previous-file', num }`)。非 Windows 上舊版寫入而現已不能新建之名稱(如 `a:b`、`x.`、`nul.txt`)亦由此沿用:伺服器仍列出者名稱被拒、既有檔照舊而不下載其變更。本機檔名不能新建者(保留裝置名、尾端點或空白)留在原處,同為沿用(R-PK-01)。名稱清單由 `downloadFilesCore` 之 `namesRejected` 內部交付,`downloadFiles` 之回傳不含。增量模式不沿用 | 「規則R-SN-05」(純函式,含非 Windows 分支)、「…沿用fdDwStorage內同一本機檔之前次檔案」兩案、「只沿用fdDwStorage第1層內同一本機檔」「…為保留裝置名或尾端點者留在原處…」(整合案僅 Windows 執行)、「本輪名稱皆被拒時取消該輪」「增量模式」 | 已做 |
+| R-SN-06 | `WDwdataFtp`:伺服器之檔名本身可存,但接上索引檔(hash 檔)之副檔名 `.json` 後超過單一名稱上限者,**不下載而列入 `failed`**(固定訊息 `chkServerName.msgIndex`),其餘檔案照常;不得使其於寫索引檔時取消整輪。長度由 `isNameFit` 判定(Windows 為 255 個 UTF-16 字碼單位,其他平台為 255 位元組),不以試寫之錯誤碼判定:Windows 對過長之單一名稱回報 `ENOENT`,與資料夾不存在分不出。副檔名由 `WDwdataFtp` 經 `downloadFilesCore` 之 `extIndex` 交入,`downloadFiles` 單獨使用時不存索引檔故不受限。`fdDwStorage` 內既有之此類檔(沿用、增量累積)不寫索引檔而照常比對。限制:單一名稱上限低於 255 之檔案系統不處理 | `test/unit-serverName.test.mjs`「規則R-SN-06」;`test/unit-fsState.test.mjs`「…索引檔名過長…」「索引檔名恰為上限…」「fdDwStorage內既有之檔其索引檔名過長時…」(皆全量、增量)、「downloadFiles: 不存索引檔…」 | 已做 |
+
+## 7. 主鍵值用於本機路徑(`src/chkServerName.mjs`)
+
+> 需求出處:同類套件同輪裁定(2026-11-29)。主鍵值(檔名)可能來自自給 `funDownload`／`funGetCurrent` 或前輪資料,不能只靠下載時之伺服器名稱檢查。
+> 盤點指令:`git grep -nE "\$\{fd[A-Za-z]*\}/|path\.(resolve|join)\(|getFp(Item|Local)\(" -- src`;以主鍵值或檔名組路徑者一律經 `getFpItem` 或 `getFpLocal`(`removeOthers`、暫存檔等以列舉結果或本套件自取之名稱組者除外)。
+
+| 條號 | 規則 | 判準 / 對應測試 | 狀態 |
+|---|---|---|---|
+| R-PK-01 | **嚴**(`getFpItem`:要新建之結果夾、其來源檔、`fdDwAttime` 索引檔):主鍵值字串化後須通過 `isNewName`(R-SN-02,**各平台同一規則**,同伺服器檔名;拒冒號、`< > " \| ? *`、控制字元、尾端點或空白、保留裝置名〔含加副檔名者〕;wsemi 1.9.128 起不建立此類資料夾,須先以本套件之訊息回報),且組出之路徑嚴格位於該資料夾內(`isStrictInside`),使用核對通過之值;**刪除既有結果夾**(`getFpItemPrev`,預設 `funRemove`):判準依平台(`isFileName(名稱, { platform, win32Strict: true })`),Windows 與 `getFpItem` 同,非 Windows 仍收 `a:b`、`x.`、`nul.txt` 等現已不能新建者;若改用 `getFpItem`,舊版寫入之此類檔每輪皆列刪除失敗而一直留在 `fdDwStorage`。不合者預設 `funAdd`、`funModify`、`funRemove` 拋固定訊息 `invalid primary key: …`(不回顯主鍵值)使該項列 `failed`,索引檔不寫,不中止本輪。**例外**:主鍵值不是非空字串或有限數字(如 `''`、`null`、`undefined`、`NaN`)者,於比對階段取消該輪,不列入 `failed`(w-data-scheduler 之行為,`msgCancel` 為 `error at proc-compare`;下載清單或既有清單含此項皆然,同輪其他項亦不處理)。**既有檔**(`getFpLocal`:儲存與暫存資料夾之沿用、搬移、還原):`isLocalName` 且位於資料夾內,不合者不操作任何檔——Windows 以 `isFileName` 判定(須為字串);其他平台容許反斜線之舊檔名,`isFileName` 於各平台皆拒反斜線而無法表達,故該分支保留自有判定;不設 `win32Strict`,舊版寫入之尾端點空白與保留名之檔仍能認出、讀取與刪除。**名稱不能新建之既有檔**(`isCreatable` 為 `false`:Windows 之尾端點空白與保留名):全量模式之沿用(R-WD-01、R-SN-05)、還原與補回共 4 處一律經 `keepPrev`,不複製進 `fdDwStorageTemp`(wsemi 拒收,會使整輪取消),改記於 `namesStay`:以其現有內容之 hash 併入本輪清單(不視為刪除),結束前之鏡像由 `mirrorToStorage` 逐項處理而不動該檔;其他檔照常。伺服器不再列出者,預設 `funRemove` 每輪列 `failed` 並保留該檔(自給 `funRemove` 成功者照常移除),由使用端自行刪除 | `test/unit-itemKey.test.mjs`、`test/unit-serverNameDownload.test.mjs`(4 處各一案,僅 Windows 執行;各處改回直接複製皆轉紅)(各平台以參數驗;例外之四種值於下載清單與既有清單各驗,對照有限數字 `0`、`1.5` 照常處理) | 已做;NTFS 8.3 短名不處理 |
+
+## 9. 寫入目標之路徑與刪除任務之防抖時長(K3 例外)
+
+> R-WT-04 之出處:主控裁定(2026-12-02)。`timeToleranceRemove` 為刪除任務之防抖時長,無效值依 K3 視為未給(0)即靜默關閉防抖,違原則 1 預設拒絕、3 衝突收嚴,屬 K3 例外(影響刪除任務)。其作用以 w-data-scheduler 為準:只延後移除觸發任務紀錄(`fdTaskCpSrc`),`funRemove` 仍於偵測到缺漏之當輪呼叫(預設者刪除 `fdResult/<id>`,全量模式之 `fdDwStorage` 亦於該輪移除該檔),不能用來避免來源短暫缺漏時之刪除(其 README〈不適用〉);JSDoc 與 README 須寫明,不得寫成「決定刪除時機」。
+
+> 依據 dspec 輸入參數之檢測機制 §4 K3〈寫入或刪除目標之路徑 opt 比照〉(主控 2026-11-30 定、2026-12-01 補「會寫入之快取夾亦屬寫入目標」)與 V4(opt 本身)。決定寫入、清空或刪除之目標夾之路徑參數,依 K3 視為未給會靜默改用 cwd 下之預設夾,其後清空、鏡像同步之階段可能清到使用端未預期之夾,故給了而無效即拒;只供讀取之路徑參數仍依 K3。
+> 盤點指令:`git grep -nE "rdFd\('|readDownloadTemp\(|chkPath\(" -- src` (加 `--untracked`)應為 `WDwdataFtp.mjs` 8 處(`rdFd('`)、`downloadFiles.mjs` 1 處(`chkPath(`)、`readSt.mjs` 1 處(`readDownloadTemp(`)、`readDownloadTemp.mjs` 1 處(`chkPath(`);`git grep -nF "nonBlank: true" -- src` 應為 3 處(`rdFd` 之 `rd.strictPath`,及上述 `chkPath(` 兩處,一處都不得缺);`st.fdDownloadTemp` 之讀取與檢測只在 `src/readDownloadTemp.mjs`(單一擁有者,內部模組;`downloadFiles.mjs` 之匯出維持 `{ downloadFilesCore }` 與預設匯出);新增路徑參數須先列入下表分類。
+
+| 條號 | 規則 | 判準 / 對應測試(`test/unit-writeTarget.test.mjs`) | 狀態 |
+|---|---|---|---|
+| R-WT-01 | 寫入、清空或刪除目標之路徑參數(分類表「即拒」者)給了而無效——非原始字串(含包裝物件)、空字串、純空白(去頭尾空白後為空,含全形空格等)、路徑中有一段為純空白(如 `a/ /b`)、含 NUL、讀取拋錯——即拒,固定訊息(V19、不含輸入值、不含原錯誤):`invalid <名稱>: must be a non-empty string`、`invalid <名稱>: must be a non-blank string`(純空白)、`invalid <名稱>: must not contain a blank path segment`(路徑段純空白)、`invalid <名稱>: must not contain a NUL character`(`<名稱>` 為 `opt.<鍵>`、`st.fdDownloadTemp`、`fdDwStorageTemp`),不改用預設;`undefined`／`null` 視為未給取預設。純空白之路徑經解析為工作目錄下名稱為空白之資料夾,不拒即被建立,作 `fdDwStorageTemp` 者於下載前被清空、作 `fdDwStorage` 者於全量模式被同步刪除(改前照值使用者只有 `fdDwStorageTemp`、`fdDwStorage`、`fdResult`、`st.fdDownloadTemp` 與 `downloadFiles` 第 2 參數;其餘 5 鍵原已被 w-dwdata-builder 以同一訊息拒絕,但拒絕前已建立其他資料夾,故 8 鍵一律由本庫先於任何建夾檢查);名稱含空白而非純空白者有效且不修剪。判定之單一擁有者為 wsemi `chkPath`(一律帶 `{ nonBlank: true }`);opt 鍵經 `rdFd`(`rd.strictPath(鍵, 預設, { nonBlank: true })`,其內即 `chkPath`),`st.fdDownloadTemp` 經 `readDownloadTemp`(`src/readDownloadTemp.mjs`;讀取包 `try`,`null`／`undefined` 回 w-ftp 之預設 `./_wftpDownloadTemp`),`downloadFiles` 第 2 參數以 `chkPath(值, 'fdDwStorageTemp', { nonBlank: true })`。`WDwdataFtp` 因讀嚴格鍵,opt 本身給了而非一般物件或不可讀即拒 `invalid opt: must be a readable object`(V4) | 各資料夾鍵各一案(空字串、數字、包裝 String、半形空格、全形空格、路徑中有一段為純空白、含 NUL 七值;斷言固定訊息、未建任何夾、cwd 內之預設夾與哨兵檔不變、伺服器與 w-ftp 暫存區不變)、「資料夾鍵為null或undefined視為未給」、「opt本身給了而非一般物件…即拒絕」、`st.fdDownloadTemp`(`downloadFiles` 與 `WDwdataFtp` 各七值)、「st.fdDownloadTemp為null或undefined」、`downloadFiles` 第 2 參數七值、「讀取拋錯(存取器)」、「純空白…而工作目錄下已有同名之空白資料夾…該夾之既有檔案不被清空、不被同步刪除」(半形、全形各一案)、對照「資料夾名稱含空白(非純空白, 含首尾帶空白者)為有效路徑, 不修剪」;接線見 `test/unit-optReader.test.mjs`(`rd.strictPath` 與兩處 `chkPath` 皆帶 `nonBlank`) | 已做 |
+| R-WT-02 | `WDwdataFtp` 於入口先讀完並檢測全部選項(8 個資料夾鍵、`timeToleranceRemove`(R-WT-04)與其他鍵),其次檢查八個工作資料夾之關係(R-WD-09),再(使用預設 `funDownload` 時)檢測 `st` 全部鍵(R-DL-14)與 `st.fdDownloadTemp` 之位置,全部通過後才建立任一資料夾;`downloadFiles` 先檢測 `fdDwStorageTemp`、`st` 全部鍵與兩夾之位置(R-DL-07),再取得佔用(R-DL-15),才清空與下載。自給 `funDownload` 時不呼叫 `downloadFiles`,`st` 不被使用、不檢查 | 上列各案之「未建任何夾」(其餘各鍵指向不存在之夾);「自給funDownload時st.fdDownloadTemp不被使用…」;變異「各鍵讀完即建夾」「入口不檢查」「入口一律檢查」皆轉紅 | 已做 |
+| R-WT-03 | 檢查之值即使用之值:其後之建夾、清空、寫入皆用 `rdFd`／`readDownloadTemp` 回傳之值;`WDwdataFtp` 將建構時檢測通過之 `st` 快照(R-DL-14)交給 `downloadFilesCore`(下載時不再讀 `st`;位置於下載前再判一次);`downloadFiles` 以快照建 w-ftp 實例,其 `fdDownloadTemp` 為檢測通過之值(未給時為 w-ftp 之預設,與 w-ftp 自取預設同) | 「st.fdDownloadTemp之存取器只讀一次,其後改回傳另一資料夾時w-ftp仍用檢測通過之值」;「st.fdDownloadTemp為null或undefined」(預設暫存區落於 cwd 之 `_wftpDownloadTemp`;變異改預設即紅);建構時所檢測之值即下載所用見 `test/unit-folderOverlap.test.mjs`「下載所用之st.fdDownloadTemp即建構時檢測通過之值」;單一擁有者與匯出不變由 `test/unit-optReader.test.mjs` 接線案釘住 | 已做 |
+| R-WT-04 | `WDwdataFtp` 之 `opt.timeToleranceRemove` 給了而無效即拒:判準同 wsemi `iseint(v, { use: 'safe', min: 0 })`(0～`Number.MAX_SAFE_INTEGER` 之整數或其十進位數字字串;防抖時長於排程器只作時間差之比較、不作計時器,故不取用途 `'timer'` 之上限,大於約 24.8 天之既有有效值照收),以 `rd.strict('timeToleranceRemove', 0, 判型, 'a non-negative safe integer')` 讀取(wsemi `rd.int` 遇無效取預設不拋錯,故不用),通過後以 `cint` 轉為數值(`-0` 為 `0`);無效(含舊讀法曾收之 `Infinity`、超出安全整數、`'0x10'`／`'0b11'`、有損之數字字串,及負數、小數、非數字、包裝物件、讀取拋錯)拋固定訊息 `invalid opt.timeToleranceRemove: must be a non-negative safe integer`(V19、不含輸入值、不警告),先於建立任何資料夾;`undefined`／`null` 視為未給取 0(不防抖);有效值之行為不變 | 「timeToleranceRemove: 有效(…)則啟用防抖,0與-0則不防抖」(9 值,含 2^31、30 天、`MAX_SAFE_INTEGER` 與其字串、帶空白之數字字串)、「給了而無效(…)即拒絕(固定訊息、不回顯、不警告),先於任何建夾、清空與寫檔」(20 值)、「讀取拋錯(存取器)即拒絕」、「未給(省略、undefined、null)為0」;接線見 `test/unit-optReader.test.mjs`(經 `rd.strict` 配 `iseint` 恰 1 處、以 `cint` 轉值、不以 `rd`／`rd.int`／`rd.read` 讀、於建夾前);變異改 `'timer'`、拿掉 `min: 0`、改 `rd.int`、移至建夾後皆轉紅 | 已做 |
+
+**分類表**(本套件全部路徑參數;行號為 2026-12-29 之讀取處):
+
+| 參數 | 用途(寫入、清空、刪除處) | 讀取處 | 處置 | 理由 |
+|---|---|---|---|---|
+| `opt.fdTagRemove` | 刪除防抖之標記檔,w-data-scheduler 寫入與刪除(轉交 `WDwdataBuilder`) | `src/WDwdataFtp.mjs:211` | 即拒(R-WT-01) | 寫入、刪除目標 |
+| `opt.fdDwStorageTemp` | 下載目標;下載前清空(`downloadFiles`)、取消之輪與搬移後清空 | `src/WDwdataFtp.mjs:214` | 即拒 | 清空目標 |
+| `opt.fdDwStorage` | 搬入下載檔;全量模式以 `fsSyncFolder` 鏡像同步(刪除多餘檔) | `src/WDwdataFtp.mjs:217` | 即拒 | 寫入、刪除目標 |
+| `opt.fdDwAttime` | 每輪清空並寫各檔 hash 檔 | `src/WDwdataFtp.mjs:220` | 即拒 | 清空、寫入目標 |
+| `opt.fdDwCurrent` | w-dwdata-builder 寫入與刪除 hash 檔 | `src/WDwdataFtp.mjs:223` | 即拒 | 寫入、刪除目標 |
+| `opt.fdResult` | 預設 `funAdd`／`funModify` 寫入、`funRemove` 刪除 `fdResult/<id>` | `src/WDwdataFtp.mjs:226` | 即拒 | 寫入、刪除目標 |
+| `opt.fdTaskCpActualSrc` | w-data-scheduler 寫入任務狀態 | `src/WDwdataFtp.mjs:229` | 即拒 | 寫入目標 |
+| `opt.fdTaskCpSrc` | w-data-scheduler 寫入任務狀態 | `src/WDwdataFtp.mjs:232` | 即拒 | 寫入目標 |
+| `opt.timeToleranceRemove`(非路徑,同屬 K3 例外) | 刪除任務之防抖時長,延後移除觸發任務紀錄(不延後 `funRemove`) | `src/WDwdataFtp.mjs:259` | 即拒(R-WT-04) | 影響刪除任務 |
+| `st.fdDownloadTemp`(`WDwdataFtp`,預設 `funDownload`) | w-ftp 寫入下載暫存檔(`.part`)之資料夾,不存在時建立 | `src/WDwdataFtp.mjs:296`(入口之快照與檢測,其次列為位置)、`src/downloadFiles.mjs:172`(下載前再判位置;讀取在 `src/readSt.mjs:22`,檢測在 `src/readDownloadTemp.mjs:23`) | 即拒(自給 `funDownload` 時不使用、不檢查) | 寫入目標(會寫入之暫存夾比照快取夾) |
+| `st.fdDownloadTemp`(`downloadFiles`) | 同上 | `src/downloadFiles.mjs:129`(快照與檢測)、`:172`(位置)、`:206`(傳入 w-ftp) | 即拒 | 同上 |
+| `fdDwStorageTemp`(`downloadFiles` 第 2 參數) | 下載前清空、下載目標、失敗時清空 | `src/downloadFiles.mjs:159` | 即拒(必要參數,原即報錯而訊息不一、可帶值) | 清空、寫入目標 |
+| `st.fdIni` | 遠端來源資料夾,只列舉與下載(不寫本機) | `src/downloadFiles.mjs:212`(`ls` 之對象)、`:255`(重新連線之驗證)、`:304`(列舉)、`:315`(下載路徑);皆取自快照(R-DL-14) | 給了(非 `undefined`、`null`)而非字串即拒 `invalid st.fdIni: must be a string`(`src/readSt.mjs`,R-DL-14);`''` 視為目前資料夾 `.`(w-ftp 1.0.111 起 `ls` 不收空字串),其餘原樣交 w-ftp | 只供讀取;`st` 之各鍵一律先檢測,不留待列舉時才失敗 |

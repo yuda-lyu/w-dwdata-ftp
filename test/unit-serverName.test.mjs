@@ -3,11 +3,23 @@ import assert from 'assert'
 import chkServerName from '../src/chkServerName.mjs'
 
 
-//伺服器回報之名稱用於本機路徑前之檢查(src/chkServerName.mjs)之單元測試, 判準見sgud/rule/rulebook.md之R-SN-01～R-SN-03與downloadFiles之JSDoc;
+//伺服器回報之名稱用於本機路徑前之檢查(src/chkServerName.mjs)之單元測試, 判準見sgud/rule/rulebook_path.md之R-SN-01～R-SN-03與downloadFiles之JSDoc;
 //單一名稱與落點之判定交wsemi之isFileName與isPathInside, 本檔以各平台之參數驗本套件所用之組合(接線: win32Strict、平台、落點)
 describe('serverName', function() {
 
     let { isStrictInside, fold, splitNames } = chkServerName
+
+    //withPlatform, 以platform取代process.platform執行同步函數fun(驗判定不隨執行環境改變)
+    let withPlatform = (platform, fun) => {
+        let des = Object.getOwnPropertyDescriptor(process, 'platform')
+        Object.defineProperty(process, 'platform', { ...des, value: platform })
+        try {
+            return fun()
+        }
+        finally {
+            Object.defineProperty(process, 'platform', des)
+        }
+    }
 
     //verdict, 單一名稱經splitNames之分類('ok'可下載, 'ng'拒), 每次只給一個名稱, 不受僅大小寫相異之判定影響
     let verdict = (name, platform, pm) => {
@@ -28,7 +40,7 @@ describe('serverName', function() {
         ...Array.from({ length: 31 }, (_, i) => String.fromCharCode(i + 1)),
     ]
 
-    //winRejects, 單一名稱但Windows無法原樣儲存
+    //winRejects, 單一名稱但Windows無法原樣儲存, 各平台皆拒
     let winRejects = [
         'C:x', 'q:s', 'a.txt:s1', ':x', //冒號
         'a<b', 'a>b', 'a"b', 'a|b', 'q?.txt', 's*.txt', 'lt<.txt', 'gt>.txt', 'dq".txt', 'pipe|.txt', 'a?', '*', '?', 'tab\t.txt', 'ctl\u{0001}.txt', 'us\u{001F}.txt', 'nl\n', //不允許之字元
@@ -52,31 +64,30 @@ describe('serverName', function() {
         }
     })
 
-    it('規則R-SN-02: Windows另拒冒號、< > " | ? *、控制字元、尾端之點或空白、保留裝置名(含加副檔名); 非Windows收之', function() {
-        for (let name of winRejects) {
-            let label = JSON.stringify(name)
-            assert.ok(verdict(name, 'win32') === 'ng', `win32須拒: ${label}`)
-            assert.ok(verdict(name, 'linux') === 'ok', `linux須收: ${label}`)
-            assert.ok(verdict(name, 'darwin') === 'ok', `darwin須收: ${label}`)
-        }
-        for (let c of winChars) {
-            for (let name of [c, `x${c}y`, `${c}tail`]) {
-                let label = JSON.stringify(name)
-                assert.ok(verdict(name, 'win32') === 'ng', `win32須拒: ${label}`)
-                assert.ok(verdict(name, 'linux') === 'ok', `linux須收: ${label}`)
+    it('規則R-SN-02: 冒號、< > " | ? *、控制字元、尾端之點或空白、保留裝置名(含加副檔名)於各平台皆拒', function() {
+        for (let name of [...winRejects, ...winChars, ...winChars.map((c) => `x${c}y`), ...winChars.map((c) => `${c}tail`)]) {
+            for (let platform of ['win32', 'linux', 'darwin']) {
+                assert.ok(verdict(name, platform) === 'ng', `${platform}須拒: ${JSON.stringify(name)}`)
             }
         }
     })
 
-    it('規則R-SN-02: 一般名稱(含前導空白、開頭之點、0x7F以上字元、近似但非保留名者)於各平台皆收, 未給platform時依本機平台', function() {
-        for (let name of savables) {
-            let label = JSON.stringify(name)
-            assert.ok(verdict(name, 'win32') === 'ok', `win32須收: ${label}`)
-            assert.ok(verdict(name, 'linux') === 'ok', `linux須收: ${label}`)
+    it('規則R-SN-02: 未給platform而執行環境為win32、linux或darwin時, 同一批名稱之分類相同(a:b、x.、nul.txt皆拒)', function() {
+        for (let platform of ['win32', 'linux', 'darwin']) {
+            let r = withPlatform(platform, () => splitNames('./rel/dir', ['a:b', 'x.', 'nul.txt', 'a?b', 'a\tb', 'x ', 'CON', 'ok.txt']))
+            assert.deepStrictEqual({ items: r.items.map((v) => v.name), invalid: r.invalid, clash: r.clash }, {
+                items: ['ok.txt'],
+                invalid: ['a:b', 'x.', 'nul.txt', 'a?b', 'a\tb', 'x ', 'CON'],
+                clash: [],
+            }, platform)
         }
-        for (let name of ['a:b', 'a?b', 'a\tb', 'CON']) {
-            let r = splitNames('./rel/dir', [name])
-            assert.ok((r.items.length === 1) === (process.platform !== 'win32'), `未給platform時依process.platform: ${JSON.stringify(name)}`)
+    })
+
+    it('規則R-SN-02: 一般名稱(含前導空白、開頭之點、0x7F以上字元、近似但非保留名者)於各平台皆收', function() {
+        for (let name of savables) {
+            for (let platform of ['win32', 'linux', 'darwin']) {
+                assert.ok(verdict(name, platform) === 'ok', `${platform}須收: ${JSON.stringify(name)}`)
+            }
         }
     })
 
@@ -108,10 +119,13 @@ describe('serverName', function() {
         assert.deepStrictEqual(r2.items, [{ name: 'a', fp: path.resolve('./rel/dir', 'a') }])
     })
 
-    it('splitNames: 落點層擋下名稱層放行但解析到資料夾外者(以非Windows之名稱規則配Windows路徑模組)', function() {
-        let r = splitNames('C:\\a\\out', ['C:..', 'D:y', 'C:.', 'ok'], 'linux', path.win32) //解析為上層、他磁碟、資料夾本身
-        assert.deepStrictEqual(r.items.map((v) => v.name), ['ok'])
-        assert.deepStrictEqual(r.invalid, ['C:..', 'D:y', 'C:.'])
+    it('splitNames: 落點層擋下名稱層放行但解析到資料夾外者', function() {
+        //名稱層已拒全部能跳出資料夾之寫法, 故以改寫解析結果之路徑模組驗落點層: 解析為上層、他磁碟、資料夾本身
+        let away = { up: 'C:\\a', drive: 'D:\\y', self: 'C:\\a\\out' }
+        let pm = { ...path.win32, resolve: (...ps) => away[ps[1]] || path.win32.resolve(...ps) }
+        let r = splitNames('C:\\a\\out', ['up', 'drive', 'self', 'ok'], 'win32', pm)
+        assert.deepStrictEqual(r.items, [{ name: 'ok', fp: 'C:\\a\\out\\ok' }])
+        assert.deepStrictEqual(r.invalid, ['up', 'drive', 'self'])
     })
 
     it('規則R-SN-05: namesKeep取指向同一本機檔之本機檔名(Windows不分大小寫, 其他平台完全相同), 回傳值取自本機清單, 不取不能作為單一檔名者', function() {
@@ -126,6 +140,18 @@ describe('serverName', function() {
         assert.deepStrictEqual(chkServerName.namesKeep(['a?b', 'ok'], ['a?b', 'ok'], 'linux'), ['a?b', 'ok'])
     })
 
+    it('規則R-SN-05: 非Windows上舊版寫入之a:b、x.、nul.txt, 伺服器仍列出時名稱被拒而既有檔照舊沿用', function() {
+        let names = ['a:b', 'x.', 'nul.txt']
+        let { items, invalid } = splitNames('/a/out', [...names, 'ok'], 'linux', path.posix)
+        assert.deepStrictEqual({ items: items.map((v) => v.name), invalid }, { items: ['ok'], invalid: names })
+        let keep = chkServerName.namesKeep([...names, 'ok', 'other'], invalid, 'linux')
+        assert.deepStrictEqual(keep, names)
+        for (let name of keep) {
+            assert.ok(chkServerName.isCreatable(name, 'linux'), `須能複製進暫存資料夾: ${name}`)
+            assert.deepStrictEqual(chkServerName.getFpLocal('/a/out', name, 'linux', path.posix), `/a/out/${name}`)
+        }
+    })
+
     it('splitNames: Windows上僅大小寫不同之各名稱全部列入clash, 完全相同之重複與無效名稱不計; 非Windows不查', function() {
         let names = ['Data.csv', 'ok.txt', 'DATA.CSV', 'data.csv', 'dup', 'dup', 'x.', 'X', 'ᾼ.x', 'ᾳ.x', 'ı', 'i', 'ſ', 's', 'Two', 'tWo']
         let r = splitNames('C:\\a\\out', names, 'win32', path.win32)
@@ -133,7 +159,7 @@ describe('serverName', function() {
         assert.deepStrictEqual(r.invalid, ['x.'])
         assert.deepStrictEqual(r.clash, ['Data.csv', 'DATA.CSV', 'data.csv', 'ᾼ.x', 'ᾳ.x', 'Two', 'tWo'])
         let r2 = splitNames('/a/out', names, 'linux', path.posix)
-        assert.deepStrictEqual({ items: r2.items.map((v) => v.name), invalid: r2.invalid, clash: r2.clash }, { items: names, invalid: [], clash: [] })
+        assert.deepStrictEqual({ items: r2.items.map((v) => v.name), invalid: r2.invalid, clash: r2.clash }, { items: names.filter((v) => v !== 'x.'), invalid: ['x.'], clash: [] })
     })
 
     it('規則R-SN-06: isNameFit以各平台之單位判定單一名稱之長度上限(Windows為255個UTF-16字碼單位, 其他平台為255位元組)', function() {

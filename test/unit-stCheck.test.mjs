@@ -3,6 +3,7 @@ import assert from 'assert/strict'
 import w from 'wsemi'
 import downloadFiles from '../src/downloadFiles.mjs'
 import WDwdataFtp from '../src/WDwdataFtp.mjs'
+import readSt from '../src/readSt.mjs'
 import { setup, run, resOf, sortRes, readFiles } from './lib/wdEnv.mjs'
 
 
@@ -82,6 +83,11 @@ describe('stCheck', function() {
         ['hostFingerprint用於FTP', (st) => ({ ...st, transportation: 'FTP', hostFingerprint: 'secret-value' }), `invalid st.hostFingerprint: must be used together with st.transportation 'SFTP'`],
         ['hostname讀取拋錯', (st) => withGetter(st, 'hostname', boom), `invalid st.hostname: must be a readable value`],
         ['port讀取拋錯', (st) => withGetter(st, 'port', boom), `invalid st.port: must be a readable value`],
+        ['fdIni讀取拋錯', (st) => withGetter(st, 'fdIni', boom), `invalid st.fdIni: must be a readable value`],
+        ...[['數字', 123], ['0', 0], ['NaN', NaN], ['false', false], ['true', true], ['物件', {}], ['陣列', ['.']], ['函數', () => '.'], ['包裝字串', Object('.')], ['Symbol', Symbol('s')]].map(([t, v]) => {
+            return [`fdIni為${t}`, (st) => ({ ...st, fdIni: v }), 'invalid st.fdIni: must be a string']
+        }),
+        ['fdIni與hostname皆不合(先報hostname)', (st) => ({ ...omit(st, 'hostname'), fdIni: 123 }), msgStr('hostname')],
         ['fdDownloadTemp讀取拋錯', (st) => withGetter(st, 'fdDownloadTemp', boom), msgStr('fdDownloadTemp')],
         ['fdDownloadTemp為空字串', (st) => ({ ...st, fdDownloadTemp: '' }), msgStr('fdDownloadTemp')],
     ]
@@ -166,6 +172,16 @@ describe('stCheck', function() {
             })
         })
     }
+
+    it('readSt: 檢測不合時回傳固定訊息與st為null(不交出未通過檢測之快照), 通過時交出快照', function() {
+        let st = { hostname: '127.0.0.1', username: 'u', password: 'p' }
+        for (let [, mk, msg] of bads) {
+            assert.deepEqual(readSt(mk(st)), { msg, st: null })
+        }
+        let r = readSt({ ...st, fdIni: 'sub' })
+        assert.equal(r.msg, '')
+        assert.equal(r.st.fdIni, 'sub')
+    })
 
     it('無原型之st照常使用, 選用之鍵(transportation、fdIni)未給時用預設(FTP、目前資料夾)', async function() {
         let env = await mkEnv('proto')
