@@ -319,20 +319,21 @@ describe('resultWrite', function() {
         assert.deepStrictEqual(readFiles(env.fd), [['a.txt', 'a-v2']])
     })
 
-    it('主鍵值長度接近檔名上限時仍可寫入(暫存檔名不取自主鍵值)', async () => {
+    it('索引檔名<主鍵值>.json恰為檔名上限255字時仍可寫入(暫存檔名不取自主鍵值), 多1字者列failed', async () => {
         let env = await start('longId', [])
-        let id = `${'n'.repeat(249)}.txt` //253字, 加任何較長之尾碼即超過檔名上限255
+        let id = `${'n'.repeat(246)}.txt` //250字, 加任何超過5字之尾碼即超過檔名上限255
+        let idOver = `${'m'.repeat(247)}.txt` //251字, 其索引檔名為256字
 
         let r = await run(env, {
             funDownload: async() => {
                 fs.writeFileSync(`${env.fds.fdDwStorageTemp}/${id}`, 'long', 'utf8')
                 fs.writeFileSync(`${env.fds.fdDwStorageTemp}/z.txt`, 'z', 'utf8')
-                return [{ id, hash: 'h' }]
+                return [{ id, hash: 'h' }, { id: idOver, hash: 'h' }]
             },
             funGetCurrent: async() => [],
         })
 
-        assert.deepStrictEqual(r.res.success.add, [id])
+        assert.deepStrictEqual(r.res, resOf({ add: [id], failed: [failedOf('add', idOver)] }))
         assert.deepStrictEqual(fs.readdirSync(`${env.fds.fdResult}/${id}`), [id])
         assert.deepStrictEqual(fs.readFileSync(`${env.fds.fdResult}/${id}/${id}`, 'utf8'), 'long')
         assert.deepStrictEqual(readIds(env.fds.fdDwCurrent), [])

@@ -8,7 +8,8 @@ import { setup, run, resOf, sortRes, readFiles } from './lib/wdEnv.mjs'
 
 //規格(sgud/rule/rulebook_path.md之R-PK-01):
 //1. 本套件以主鍵值組結果夾與索引檔路徑前, 主鍵值(字串化)須能作為單一項目名稱(非空、非'.'與'..'、不含'/'、反斜線、NUL、冒號、< > " | ? *與控制字元, 尾端不為點或空白, 不為保留裝置名; 各平台同一規則), 且組出之路徑嚴格位於該資料夾內
-//2. 不合者: 預設funRemove、funAdd、funModify拋固定訊息(不回顯主鍵值)使該項列failed, 其他項照常處理; 比對索引不寫其檔; 資料夾外與結果夾內其他項目不變
+//2. 不合者列failed(固定訊息, 不回顯主鍵值), 其他項照常處理; 比對索引不寫其檔; 資料夾外與結果夾內其他項目不變;
+//   新增與變更項由w-dwdata-builder於呼叫逐項函數之前判定, 預設與自給之funAdd、funModify皆不收到; 刪除項不於該處判定, 由預設funRemove以本套件之訊息拒絕, 自給之funRemove照常收到
 //3. 儲存與暫存資料夾之既有檔(沿用、搬移、還原)照原名操作, 惟不得跳出該資料夾; 非Windows含反斜線之舊檔名亦可;
 //   預設funRemove對既有結果夾之判準依平台: 舊版於非Windows以現已不能新建之名稱(如'a:b')寫入者仍可刪除
 //4. 2之例外: 主鍵值不是非空字串或有限數字(如''、null、undefined、NaN)者, 於比對階段取消該輪(w-data-scheduler之行為), 不列入failed
@@ -18,7 +19,9 @@ describe('itemKey', function() {
     let isWin = process.platform === 'win32'
     let fdRoot = './test/_tmp/itemKey'
 
+    //msgKey, msgKeyBuilder, 刪除項(本套件之預設funRemove)與新增、變更項(w-dwdata-builder)之固定訊息
     let msgKey = 'invalid primary key: must be a single file name inside the folder'
+    let msgKeyBuilder = 'invalid primary key value: must be a single file or folder name'
 
     let envs = []
     afterEach(async() => {
@@ -125,7 +128,7 @@ describe('itemKey', function() {
             assert.deepStrictEqual(r.res.msgCancel, '') //逐項失敗, 不取消本輪
             assert.deepStrictEqual([...r.res.success[mode]].sort(), [...good].sort())
             assert.deepStrictEqual(sortFailed(r.res.failed), failedBad(mode, bad))
-            assert.deepStrictEqual(r.evs.map((v) => v.msg), bad.map(() => msgKey))
+            assert.deepStrictEqual(r.evs.map((v) => v.msg), bad.map(() => msgKeyBuilder))
             checkSentinels(env)
             assert.deepStrictEqual(filesUnder(env).sort(), [...before, 'a/b/result/..name/..name', 'a/b/result/ok.txt/ok.txt'].sort())
             assert.deepStrictEqual(fs.readFileSync(`${env.fds.fdResult}/ok.txt/ok.txt`, 'utf8'), 'new|ok.txt')
@@ -133,6 +136,22 @@ describe('itemKey', function() {
         })
 
     }
+
+    it('自給之funAdd、funModify不收到主鍵值不能作為單一檔名之項(列failed), 自給之funRemove照常收到', async () => {
+        let env = await start('own')
+        let calls = []
+        let r = await run(env, {
+            funDownload: async() => ['a/b', 'c/d', 'ok1', 'ok2'].map((id) => ({ id, hash: 'new' })),
+            funGetCurrent: async() => ['c/d', 'ok2', 'e/f'].map((id) => ({ id, hash: 'old' })),
+            funAdd: async(v) => calls.push(`add:${v.id}`),
+            funModify: async(v) => calls.push(`modify:${v.id}`),
+            funRemove: async(v) => calls.push(`remove:${v.id}`),
+        })
+        assert.deepStrictEqual([...calls].sort(), ['add:ok1', 'modify:ok2', 'remove:e/f'])
+        assert.deepStrictEqual({ ...r.res, failed: sortFailed(r.res.failed) }, resOf({ add: ['ok1'], modify: ['ok2'], remove: ['e/f'], failed: [...failedBad('add', ['a/b']), ...failedBad('modify', ['c/d'])] }))
+        assert.deepStrictEqual(r.evs.map((v) => v.msg), [msgKeyBuilder, msgKeyBuilder])
+        checkSentinels(env)
+    })
 
     //funDwOf, 自給之下載函數: 以各主鍵值之字串為檔名寫入暫存檔與hash檔(僅限writeIds所列), 回傳ids之清單
     let funDwOf = (env, ids, writeIds) => {

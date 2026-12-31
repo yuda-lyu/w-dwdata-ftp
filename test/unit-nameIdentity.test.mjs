@@ -13,6 +13,7 @@ import { setup, run, resOf, failedOf, sortRes, readFiles, readIds, md5Str, mockF
 //3. Windows上伺服器跨輪僅改檔名大小寫(同一本機檔): 增量模式沿用本機既有檔名(視為同一檔之變更或未變更, 不重複判為新增);
 //   全量模式下載失敗者以原名沿用前次檔案, 未處理成功之新增不以僅大小寫不同之舊檔當前次檔案, 未處理成功之刪除保留原名舊檔;
 //   是否同一本機檔由本機檔案系統認定
+//4. 本輪清單內逐字元轉小寫後相同之兩個id, 各平台皆只處理清單較前者, 較後者每輪列failed(w-dwdata-builder之判定, 不問檔案系統)
 describe('nameIdentity', function() {
 
     let isWin = process.platform === 'win32'
@@ -108,6 +109,9 @@ describe('nameIdentity', function() {
     }
 
     let dupMsg = 'duplicate names in the listing are downloaded once'
+
+    //msgKeyBuilder, w-dwdata-builder拒絕新增、變更項之固定訊息
+    let msgKeyBuilder = 'invalid primary key value: must be a single file or folder name'
 
     //--- 乙: 一次列舉出現兩個同名
 
@@ -397,7 +401,7 @@ describe('nameIdentity', function() {
         assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['a.txt', 'v1']])
     })
 
-    it('WDwdataFtp(增量模式): 轉小寫相同而本機檔案系統視為兩個檔之名稱(k與U+212A)各自儲存, 不改用既有檔名', async () => {
+    it('WDwdataFtp(增量模式): 轉小寫相同而本機檔案系統視為兩個檔之名稱(k與U+212A)不當成同一檔: 既有之k視為未變更且內容不變, 新名稱以其自身之名稱列failed, 每輪皆然', async () => {
         let kelvin = 'K.txt'
         let env = await start('incKelvin', { files: [['k.txt', 'k-v1']] })
         let opt = { useExpandOnOldFiles: true }
@@ -405,9 +409,29 @@ describe('nameIdentity', function() {
         env.setFiles([])
         env.srv.setFault({ virtual: [virtualOf(kelvin, 'kelvin-v1')] })
 
-        let r2 = await run(env, opt)
-        assert.deepStrictEqual(sortRes(r2.res), resOf({ add: [kelvin], same: 1 }))
-        assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['k.txt', 'k-v1'], [kelvin, 'kelvin-v1']])
+        for (let i = 0; i < 2; i++) {
+            let r = await run(env, opt)
+            assert.deepStrictEqual(r.res, resOf({ failed: [failedOf('add', kelvin)], same: 1 }))
+            assert.deepStrictEqual(r.evs, [{ event: 'proc-add-callfun-add', id: kelvin, msg: msgKeyBuilder }])
+            assert.deepStrictEqual(r.infos.filter((v) => v.event === 'keep-local-name'), [])
+            assert.deepStrictEqual(readFiles(env.fds.fdDwStorage), [['k.txt', 'k-v1']])
+            assert.deepStrictEqual(readFiles(env.fds.fdResult), [['k.txt/k.txt', 'k-v1']])
+        }
+    })
+
+    it('WDwdataFtp: 本輪清單內僅大小寫不同之兩個id, 只處理較前者, 較後者每輪列failed且不呼叫逐項函數', async () => {
+        let env = await start('listCase')
+        let calls = []
+        let opt = {
+            funDownload: async() => [{ id: 'Data.txt', hash: 'h1' }, { id: 'data.txt', hash: 'h2' }, { id: 'z.txt', hash: 'h3' }],
+            funAdd: async(v) => calls.push(v.id),
+        }
+        let r1 = await run(env, { ...opt, funGetCurrent: async() => [] })
+        assert.deepStrictEqual(sortRes(r1.res), resOf({ add: ['Data.txt', 'z.txt'], failed: [failedOf('add', 'data.txt')] }))
+        assert.deepStrictEqual(r1.evs, [{ event: 'proc-add-callfun-add', id: 'data.txt', msg: msgKeyBuilder }])
+        let r2 = await run(env, { ...opt, funGetCurrent: async() => [{ id: 'Data.txt', hash: 'h1' }, { id: 'z.txt', hash: 'h3' }] })
+        assert.deepStrictEqual(r2.res, resOf({ failed: [failedOf('add', 'data.txt')], same: 2 }))
+        assert.deepStrictEqual([...calls].sort(), ['Data.txt', 'z.txt'])
     })
 
     it('WDwdataFtp(全量模式): 自給funGetCurrent之id僅大小寫與本機檔不同(比對基準領先)而變更處理失敗時, 仍保留前次內容(Windows)', async function() {

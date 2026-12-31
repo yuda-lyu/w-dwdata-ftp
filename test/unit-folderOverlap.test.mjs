@@ -484,24 +484,41 @@ describe('folderOverlap', function() {
         await chkRun(fds, { ...stBase, fdDownloadTemp: `${cs2}/d` })
     })
 
-    //fdDwStorageTemp、fdDwStorage、fdDwAttime本身即為連結時, wsemi之清空與列舉不接受(改前同此, 與本檢查無關), 故此3夾以「上層為連結」給定
+    //fdDwStorageTemp、fdDwStorage本身即為連結時, wsemi之清空與列舉不接受; fdDwAttime、fdDwCurrent本身即為連結時, w-dwdata-builder拒絕(見下一案); 故此4夾以「上層為連結」給定
     it('WDwdataFtp: 經junction給定(夾本身或其上層)而實際位置仍互不相干者照常跑完一輪, 結果與直給相同', async function() {
         let cs = `${root}/ok/links`
         let fds = foldersOf(cs)
-        for (let k of ['fdTagRemove', 'fdDwCurrent', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']) {
+        for (let k of ['fdTagRemove', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']) {
             fs.mkdirSync(`${cs}/real/${k}`, { recursive: true })
             mkLink(`${cs}/real/${k}`, `${cs}/ln/${k}`)
             fds[k] = `${cs}/ln/${k}`
         }
         fs.mkdirSync(`${cs}/real/up`, { recursive: true })
         mkLink(`${cs}/real/up`, `${cs}/ln/up`)
-        for (let k of ['fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime']) {
+        for (let k of ['fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime', 'fdDwCurrent']) {
             fds[k] = `${cs}/ln/up/${k}`
         }
         fs.mkdirSync(`${cs}/real/wtemp`, { recursive: true })
         mkLink(`${cs}/real/wtemp`, `${cs}/ln/wtemp`)
         await chkRun(fds, { ...stBase, fdDownloadTemp: `${cs}/ln/wtemp` })
     })
+
+    //規格(R-WD-09之限制): 此兩夾本身為連結者由w-dwdata-builder拒絕, 不執行任何一輪; 其時本套件已建立各工作資料夾
+    for (let k of ['fdDwAttime', 'fdDwCurrent']) {
+        it(`WDwdataFtp: ${k}本身為連結時以固定訊息拒絕, 不連線, 連結與其指向處之內容不變`, async function() {
+            let cs = `${root}/self/${k}`
+            seed(`${cs}/real`)
+            mkLink(`${cs}/real`, `${cs}/ln`)
+            let fds = foldersOf(cs, { [k]: `${cs}/ln` })
+            let n = srv.getConnections()
+            let r = await tryBuild(fds)
+            assert.strict.equal(r.msg, `invalid ${k}: must not be a symbolic link or junction`)
+            assert.strict.equal(srv.getConnections() - n, 0)
+            assert.strict.deepEqual(treeOf(`${cs}/real`), [['keep.txt', 'keep-real']])
+            assert.ok(fs.lstatSync(`${cs}/ln`).isSymbolicLink())
+            assert.strict.deepEqual(readFiles(fds.fdResult), [])
+        })
+    }
 
     //downloadFiles(可單獨使用)
     it('downloadFiles: st.fdDownloadTemp經junction落在fdDwStorageTemp內(對調亦然)即拒, 不清空、不下載', async function() {

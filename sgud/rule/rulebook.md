@@ -22,5 +22,5 @@
 - 逐項處理之失敗隔離(單項失敗不中止本輪)、各項是否成功之判定與本輪結果物件之產生:屬 w-data-scheduler(1.0.77 起);本套件依結果決定 `fdDwStorage` 之搬移(R-WD-03、R-WD-04)並轉傳結果(R-WD-06)。
 - `fdDwAttime → fdDwCurrent` 之更新(1.1.46 起只收處理成功之項):屬 w-dwdata-builder;`WDwdataFtp` 預設比對基準為 `fdDwStorage`,使用端若自給以其他儲存區為基準之 `funGetCurrent` 須自行留意。
 - 以鏡像方式同步 `downloadFiles` 結果之使用端(清單內沒有即刪除):須自行處理 `failed` 內之檔案(例如沿用前次檔案),否則失敗之檔會被視為已刪除。
-- `fdDwCurrent`、`fdDwAttime` 以 `<id>.json` 一檔一項(w-dwdata-builder):不分大小寫之檔案系統上僅大小寫不同之兩個 id 共用一檔;本套件預設比對基準為 `fdDwStorage` 不受影響,自給以 `fdDwCurrent` 為基準者須留意。
+- 本輪清單內僅大小寫不同之兩個 id、主鍵值能否作檔名(新增與變更項)、`fdDwAttime` 與 `fdDwCurrent` 本身為連結者之拒絕:屬 w-dwdata-builder(1.1.79 起),本套件不另寫判定;對本套件之結果見 R-PK-01、R-WD-07、R-WD-09。
 - 任務清單檔(`fdTaskCpSrc`、`fdTaskCpActualSrc`,w-data-scheduler 以 wsemi `fsTaskCp` 儲存):寫入失敗與建夾失敗不回報、名稱 `__proto__` 不被儲存;不影響本套件之搬移判定。
