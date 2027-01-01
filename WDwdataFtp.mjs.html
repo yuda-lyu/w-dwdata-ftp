@@ -55,8 +55,6 @@ import filter from 'lodash-es/filter.js'
 import isbol from 'wsemi/src/isbol.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import iseint from 'wsemi/src/iseint.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import genID from 'wsemi/src/genID.mjs'
@@ -68,6 +66,8 @@ import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCopyFile from 'wsemi/src/fsCopyFile.mjs'
 import fsRenameFileSafe from 'wsemi/src/fsRenameFileSafe.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
+import fsDeleteFolder from 'wsemi/src/fsDeleteFolder.mjs'
+import fsCleanFolder from 'wsemi/src/fsCleanFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import fsWriteText from 'wsemi/src/fsWriteText.mjs'
 import fsSyncFolder from 'wsemi/src/fsSyncFolder.mjs'
@@ -75,13 +75,14 @@ import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import fsTreeFolderWithHash from 'wsemi/src/fsTreeFolderWithHash.mjs'
 import fsGetFileBasicHash from 'wsemi/src/fsGetFileBasicHash.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
+import foldFileName from 'wsemi/src/foldFileName.mjs'
 import WDwdataBuilder from 'w-dwdata-builder/src/WDwdataBuilder.mjs'
 import { downloadFilesCore } from './downloadFiles.mjs'
 import readSt from './readSt.mjs'
 import readSrLog from './readSrLog.mjs'
 import readIsFile, { readKind } from './readIsFile.mjs'
-import removeAndChk from './removeAndChk.mjs'
-import genFixedErr from './genFixedErr.mjs'
+import toAbsPath from './toAbsPath.mjs'
+import chkFolderLink from './chkFolderLink.mjs'
 import chkFolderPlace from './chkFolderPlace.mjs'
 import chkServerName from './chkServerName.mjs'
 import genCallSrLog from './genCallSrLog.mjs'
@@ -95,7 +96,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  * 執行階段最新數據放置於fdDwStorageTemp，前次數據放置於fdDwStorage，下載完成之輪於結束前會將fdDwStorageTemp內未變更與已處理成功之檔案搬入fdDwStorage(全量模式為鏡像同步，增量模式為複製)，再清空fdDwStorageTemp；本輪取消(結果之msgCancel有值，例如取得既有數據或比對階段錯誤、'no difference')時不搬移，fdDwStorage維持前次內容，僅清空fdDwStorageTemp
  *
  * 預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、寫入、改名、刪除資料夾或檔案)失敗時拋出錯誤(本套件之固定訊息如'can not delete the result folder'，不帶路徑；系統錯誤碼如'EPERM'設於錯誤之code，事件物件之error事件與srLog.error之proc-*、move-files-to-storage紀錄於錯誤帶code時另有code欄，本輪結果failed之各項只有訊息)：
- * funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，皆於其後確認結果，項目仍在或讀不到狀態者視為失敗。
+ * funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，讀不到該項目之狀態者視為失敗，不當成已刪除。
  * 建構時各資料夾之建立失敗不於當下回報，於該輪由上述檢查或讀取失敗現形(fdTaskCpActualSrc、fdTaskCpSrc屬w-data-scheduler)
  *
  * 預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為`fdResult/&lt;id>`內之暫存檔，再改名取代`&lt;id>`(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
@@ -121,7 +122,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  * @param {String} st.password 輸入密碼字串，使用預設下載函數時必給且須為非空字串，無效即於建立任一資料夾前reject；自給opt.funDownload時不檢測，只用於遮罩錯誤紀錄
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾，undefined與null視為未給；使用預設下載函數時其他非字串者於建立任一資料夾前reject固定訊息'invalid st.fdIni: must be a string'
  * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，詳見downloadFiles；使用預設下載函數時屬寫入目標，於建立任一資料夾前檢查，不合即reject固定訊息(不含路徑)：給了而無效(非原始字串、空字串、純空白、含NUL字元)為'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴)為opt.fdDwStorageTemp或其內者為'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'，為其餘7個工作資料夾之任一或其內者為'invalid st.fdDownloadTemp: must be outside of the working folders'，實際位置無從判定(懸空連結、無權限)者為'invalid st.fdDownloadTemp: must be a path whose real location can be read'；可包含工作資料夾(如為其共同之上層)。undefined與null視為未給(用w-ftp之預設'./_wftpDownloadTemp'，同受上述檢查)。自給opt.funDownload時不讀不檢查
- * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為影響刪除任務之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、純空白、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.&lt;鍵>: must be a non-empty string'、'invalid opt.&lt;鍵>: must be a non-blank string'(純空白)、'invalid opt.&lt;鍵>: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid opt.&lt;鍵>: must not contain a NUL character'(不含輸入值，不改用預設)，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設。8個工作資料夾(含未給而取預設者)另須依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)互不相同且互不包含，否則於建立任一資料夾前reject固定訊息'invalid working folders: they must not be the same or contain one another'，任一夾之實際位置無從判定(懸空連結、無權限)者reject固定訊息'invalid working folders: they must be paths whose real location can be read'(皆不含路徑)，預設{}
+ * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為影響刪除任務之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、純空白、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.&lt;鍵>: must be a non-empty string'、'invalid opt.&lt;鍵>: must be a non-blank string'(純空白)、'invalid opt.&lt;鍵>: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid opt.&lt;鍵>: must not contain a NUL character'(不含輸入值，不改用預設)，於Windows路徑有一段不能建立(含&lt; > : " | ? *或控制字元、以點或空白結尾、為保留裝置名如con)者亦reject'invalid opt.&lt;鍵>: must not contain a …'，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設。8個工作資料夾(含未給而取預設者)另須依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)互不相同且互不包含，否則於建立任一資料夾前reject固定訊息'invalid working folders: they must not be the same or contain one another'，任一夾之實際位置無從判定(懸空連結、無權限)者reject固定訊息'invalid working folders: they must be paths whose real location can be read'(皆不含路徑)；fdDwAttime與fdDwCurrent本身不得為符號連結或junction，否則於建立任一資料夾前reject固定訊息'invalid &lt;鍵>: must not be a symbolic link or junction'(判定對象為作業系統依該路徑實際到達之項目，路徑以分隔字元結尾者亦同)，其上層可為連結。8個工作資料夾與st.fdDownloadTemp之相對路徑(含預設值)於呼叫當下依工作目錄定案為絕對路徑，其後改變工作目錄不影響各階段，預設{}
  * @param {Boolean} [opt.useExpandOnOldFiles=false] 輸入來源檔案是否僅為增量檔案布林值，預設false
  * @param {String} [opt.fdTagRemove='./_tagRemove'] 輸入暫存標記為刪除數據資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_tagRemove'
  * @param {String} [opt.fdDwStorageTemp='./_dwStorageTemp'] 輸入最新下載檔案存放資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_dwStorageTemp'
@@ -248,10 +249,11 @@ let WDwdataFtp = async(st, opt = {}) => {
 
     //rdFd, 資料夾鍵一律為寫入、清空或刪除之目標(dspec輸入參數之檢測機制K3「寫入或刪除目標之路徑opt比照」): 未給(undefined、null)取預設,
     //給了而無效(非原始字串、空字串、純空白、路徑中有一段為純空白、含NUL、讀取拋錯)即拋固定訊息(V19, 不回顯值, 不改用預設), opt本身給了而非一般物件或不可讀亦拋錯(其可能含這些鍵, 視為未給將靜默退回預設夾);
-    //判定交wsemi之rd.strictPath, 與chkPath同一實作; 須帶nonBlank, 純空白者經路徑解析為工作目錄下名稱為空白之資料夾, 不拒即被建立、寫入或清空;
-    //8個資料夾鍵須全數讀取檢測完成, 才建立任一資料夾(其後之建夾、清空、寫入皆用檢測通過之值)
+    //判定交wsemi之rd.strictPath, 與chkPath同一實作; 帶winName, 名稱不能建立者(判定同wsemi之建立資料夾函數)一併拒絕; 須帶nonBlank, 純空白者經路徑解析為工作目錄下名稱為空白之資料夾, 不拒即被建立、寫入或清空;
+    //8個資料夾鍵須全數讀取檢測完成, 才建立任一資料夾(其後之建夾、清空、寫入皆用檢測通過之值);
+    //檢測後轉為呼叫當下之絕對路徑(R-WT-05), 其後各預設函數(由建構器於等待之後呼叫)只用該值, 不受工作目錄之改變影響
     let rdFd = (key, def) => {
-        return rd.strictPath(key, def, { nonBlank: true })
+        return toAbsPath(rd.strictPath(key, def, { nonBlank: true, winName: true }))
     }
 
     //fdTagRemove, 暫存標記為刪除數據資料夾(w-data-scheduler寫入與刪除標記檔)
@@ -301,10 +303,9 @@ let WDwdataFtp = async(st, opt = {}) => {
 
     //timeToleranceRemove, 刪除任務之防抖時長, 只延後移除排程器之觸發任務紀錄(fdTaskCpSrc), funRemove仍於偵測到缺漏之當輪呼叫; 影響刪除任務, 屬K3例外: 給了而無效即拋固定訊息(V19, 不回顯值, 不改用預設), 先於建立資料夾;
     //無效值若視為未給(0)即靜默關閉防抖(觸發任務紀錄於當輪即移除), 違預設拒絕與衝突收嚴; undefined、null視為未給取0(不使用防抖)
-    //判準同iseint之{ use: 'safe', min: 0 }(0至Number.MAX_SAFE_INTEGER之整數或其數字字串; 防抖時長於排程器僅作時間差之比較, 不作計時器, 故不取用途'timer'之上限), 檢測通過即以cint轉為數值(-0為0)
-    //wsemi之rd.int遇無效取預設而不拋錯, 故以rd.strict配iseint判定(讀取拋錯、opt非一般物件亦拋錯)
-    let timeToleranceRemove = rd.strict('timeToleranceRemove', 0, (v) => iseint(v, { use: 'safe', min: 0 }), 'a non-negative safe integer')
-    timeToleranceRemove = cint(timeToleranceRemove) + 0 //+0使-0為0
+    //判準同iseint之{ use: 'safe', min: 0 }(0至Number.MAX_SAFE_INTEGER之整數或其數字字串; 防抖時長於排程器僅作時間差之比較, 不作計時器, 故不取用途'timer'之上限), 有效者轉為數值(-0為0)
+    //wsemi之rd.int遇無效取預設而不拋錯, 故用rd.strictInt(讀取拋錯、opt非一般物件亦拋錯)
+    let timeToleranceRemove = rd.strictInt('timeToleranceRemove', 0, { use: 'safe', min: 0 }, 'a non-negative safe integer')
 
     //rdFw, 讀取轉傳給downloadFiles之鍵: 值不於此檢測(由下游檢測、警告與給予預設值), 讀取拋錯者於此警告並視為未給(下游所得為undefined故不重複警告)
     let rdFw = (key, desc, defDesc) => {
@@ -347,6 +348,11 @@ let WDwdataFtp = async(st, opt = {}) => {
         }
     }
 
+    //fdDwAttime、fdDwCurrent本身為連結者拒絕(R-WT-06; w-dwdata-builder亦拒, 惟其時各工作資料夾已建立), 先於建立任何資料夾
+    each({ fdDwAttime, fdDwCurrent }, (fd, name) => {
+        chkFolderLink(fd, name)
+    })
+
     //secrets, 帳密, 外來錯誤文字(檔案系統、後端之錯誤原文)經遮罩後才輸出(dspec診斷輸出與遮罩D1); 自給funDownload時st不檢測, 讀取拋錯者不影響本輪, 改由getDiagSecrets標記為無法使用(取用者全部遮蔽)
     let secrets = null
     try {
@@ -356,7 +362,7 @@ let WDwdataFtp = async(st, opt = {}) => {
         secrets = getDiagSecrets(st)
     }
 
-    //建立資料夾, 須於上述全部資料夾鍵、timeToleranceRemove、資料夾之關係與st皆檢測通過之後
+    //建立資料夾, 須於上述全部資料夾鍵、timeToleranceRemove、資料夾之關係、st與連結皆檢測通過之後
     for (let fd of [fdDwStorageTemp, fdDwStorage, fdDwAttime, fdDwCurrent, fdResult, fdTaskCpActualSrc, fdTaskCpSrc]) {
         if (!fsIsFolder(fd)) {
             fsCreateFolder(fd)
@@ -451,7 +457,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             return path.basename(fs.realpathSync.native(fp))
         }
         catch (err) {
-            throw genFixedErr(`can not resolve a file name in fdDwStorage`, err) //固定訊息, 原生錯誤帶路徑
+            return chkFsResult({ error: err }, `can not resolve a file name in fdDwStorage`) //必拋固定訊息, 原生錯誤帶路徑
         }
     }
 
@@ -515,7 +521,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             if (!v.isFolder &amp;&amp; (kpTemp.has(v.name) || namesStay.has(v.name))) {
                 return
             }
-            chkFsResult(removeAndChk(v.isFolder ? 'folder' : 'file', v.path), `can not remove an item in fdDwStorage`)
+            chkFsResult(v.isFolder ? fsDeleteFolder(v.path) : fsDeleteFile(v.path), `can not remove an item in fdDwStorage`)
         })
         for (let [name, hash] of kpTemp) {
             if (kpStorage.get(name) !== hash) {
@@ -613,7 +619,7 @@ let WDwdataFtp = async(st, opt = {}) => {
         // console.log('ltdtHashNew', ltdtHashNew)
 
         //清空fdDwAttime, 清空失敗(舊hash檔仍在, 全部成功時會隨fdDwAttime完全同步進fdDwCurrent)取消本輪
-        chkFsResult(removeAndChk('items', fdDwAttime), `can not clean the folder fdDwAttime`)
+        chkFsResult(fsCleanFolder(fdDwAttime), `can not clean the folder fdDwAttime`)
 
         //儲存新hash檔案至fdDwAttime
         each(ltdtHashNew, (v) => {
@@ -680,7 +686,7 @@ let WDwdataFtp = async(st, opt = {}) => {
         }
         if (isResultFolder(fd)) {
 
-            chkFsResult(removeAndChk('folder', fd), `can not delete the result folder`)
+            chkFsResult(fsDeleteFolder(fd), `can not delete the result folder`)
 
         }
 
@@ -711,7 +717,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             }
             catch (err) {
                 if (n === 3 || !['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
-                    throw genFixedErr(`can not replace the result file`, err)
+                    chkFsResult({ error: err }, `can not replace the result file`) //必拋錯
                 }
             }
             setWritable(fpTar)
@@ -730,7 +736,7 @@ let WDwdataFtp = async(st, opt = {}) => {
                 }
                 let fp = path.join(fd, entry)
                 let st = fs.lstatSync(fp, { bigint: true })
-                let isSame = stKeep.ino ? (st.ino === stKeep.ino &amp;&amp; st.dev === stKeep.dev) : chkServerName.fold(entry) === chkServerName.fold(name)
+                let isSame = stKeep.ino ? (st.ino === stKeep.ino &amp;&amp; st.dev === stKeep.dev) : foldFileName(entry) === foldFileName(name)
                 if (isSame) {
                     continue
                 }
@@ -746,7 +752,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             }
         }
         catch (err) {
-            throw genFixedErr(`can not remove other items in the result folder`, err) //固定訊息, 原生錯誤帶路徑
+            chkFsResult({ error: err }, `can not remove other items in the result folder`) //必拋固定訊息, 原生錯誤帶路徑
         }
     }
 
@@ -824,7 +830,7 @@ let WDwdataFtp = async(st, opt = {}) => {
 
             //check, 本輪取消(msgCancel有值, 例如取得既有數據或比對錯誤、'no difference')時不搬移, fdDwStorage維持前次內容(同w-dwdata-builder之fdDwCurrent)
             if (get(res, 'msgCancel') !== '') {
-                let rCleanCancel = removeAndChk('items', fdDwStorageTemp)
+                let rCleanCancel = fsCleanFolder(fdDwStorageTemp)
                 srLogInfo({ event: 'move-files-to-storage', msg: 'round canceled, files are not moved' })
                 chkFsResult(rCleanCancel, `can not clean the folder fdDwStorageTemp`)
                 return
@@ -904,7 +910,7 @@ let WDwdataFtp = async(st, opt = {}) => {
                         keepPrev(id, fpPrev, fpTemp, `can not restore a file in fdDwStorageTemp`)
                         return
                     }
-                    chkFsResult(removeAndChk('file', fpTemp), `can not restore a file in fdDwStorageTemp`) //未確實移除者會隨鏡像同步進fdDwStorage, 下輪比對為無差異而永遠不再處理
+                    chkFsResult(fsDeleteFile(fpTemp), `can not restore a file in fdDwStorageTemp`) //未確實移除者會隨鏡像同步進fdDwStorage, 下輪比對為無差異而永遠不再處理
                 })
 
                 //未處理成功之刪除檔, 自fdDwStorage補回fdDwStorageTemp, 使其後之鏡像同步不刪除之
@@ -917,7 +923,7 @@ let WDwdataFtp = async(st, opt = {}) => {
                     if (readIsFile(fpPrev)) {
                         //fdDwStorageTemp內僅大小寫不同之新檔與本檔為同一本機檔(Windows), 先移除使補回之檔保有原名; 該新檔本輪不搬入, 下輪刪除與新增一併再處理
                         if (readIsFile(fpTemp)) {
-                            chkFsResult(removeAndChk('file', fpTemp), `can not restore a file in fdDwStorageTemp`)
+                            chkFsResult(fsDeleteFile(fpTemp), `can not restore a file in fdDwStorageTemp`)
                         }
                         keepPrev(id, fpPrev, fpTemp, `can not restore a file in fdDwStorageTemp`)
                     }
@@ -929,7 +935,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             }
 
             //清空fdDwStorageTemp, 清空失敗僅紀錄(檔案已搬入, 下輪下載前會再清空且檢查)
-            chkFsResult(removeAndChk('items', fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
+            chkFsResult(fsCleanFolder(fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
 
             srLogInfo({ event: 'move-files-to-storage', msg: 'done' })
         }
@@ -1003,7 +1009,7 @@ export default WDwdataFtp
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 15:25:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 10:04:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
