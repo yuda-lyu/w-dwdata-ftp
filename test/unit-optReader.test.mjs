@@ -91,10 +91,10 @@ describe('optReader', function() {
         assert.ok(!reNumRd.test(srcDw), 'downloadFiles不得以Number轉換rd之回傳(由rd.int轉為數值)')
     })
 
-    //timeToleranceRemove為K3例外(影響刪除任務, 給了而無效即拒): 以rd.strict配iseint({ use: 'safe', min: 0 })判定, 通過後以cint轉為數值; 不以rd(寬鬆)、rd.int(無效取預設)讀取, 不用isp0int、cdbl
-    it('接線: WDwdataFtp之timeToleranceRemove經rd.strict(判型為iseint之{ use: \'safe\', min: 0 })讀取恰1處並以cint轉為數值, 不以rd、rd.int讀取, 不用isp0int與cdbl', function() {
-        let reOld = /\bisp0int\b|\bcdbl\b/
-        for (let s of [`import isp0int from 'wsemi/src/isp0int.mjs'`, `rd('timeToleranceRemove', 0, isp0int, 'a non-negative integer', '0')`, `cdbl(timeToleranceRemove)`]) {
+    //timeToleranceRemove為K3例外(影響刪除任務, 給了而無效即拒): 以rd.strictInt({ use: 'safe', min: 0 })判定並轉為數值; 不以rd(寬鬆)、rd.int(無效取預設)讀取, 不自行判定或轉換
+    it('接線: WDwdataFtp之timeToleranceRemove經rd.strictInt({ use: \'safe\', min: 0 })讀取恰1處, 不以rd、rd.int讀取, 不用iseint、isp0int、cint與cdbl', function() {
+        let reOld = /\biseint\b|\bisp0int\b|\bcint\b|\bcdbl\b/
+        for (let s of [`import isp0int from 'wsemi/src/isp0int.mjs'`, `rd('timeToleranceRemove', 0, isp0int, 'a non-negative integer', '0')`, `cdbl(timeToleranceRemove)`, `(v) => iseint(v, { use: 'safe' })`, `cint(timeToleranceRemove) + 0`]) {
             assert.ok(reOld.test(s), `掃描器須抓到: ${s}`)
         }
         for (let s of ['//整數類執行參數經rd.int', `rd.int('timeToleranceRemove', 0, { use: 'safe', min: 0 }, 'a non-negative integer')`]) {
@@ -102,23 +102,22 @@ describe('optReader', function() {
         }
         let srcFtp = fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8')
         let code = srcFtp.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
-        let reStrict = /\brd\.strict\('timeToleranceRemove', 0, \(v\) => iseint\(v, \{ use: 'safe', min: 0 \}\), 'a non-negative safe integer'\)/g
+        let reStrict = /\brd\.strictInt\('timeToleranceRemove', 0, \{ use: 'safe', min: 0 \}, 'a non-negative safe integer'\)/g
         let n = [...code.matchAll(reStrict)].length
-        assert.ok(n === 1, `WDwdataFtp之timeToleranceRemove須經rd.strict配iseint讀取恰1處(實際${n})`)
-        assert.ok(/\btimeToleranceRemove = cint\(timeToleranceRemove\)/.test(code), 'timeToleranceRemove檢測通過後須以cint轉為數值')
+        assert.ok(n === 1, `WDwdataFtp之timeToleranceRemove須經rd.strictInt讀取恰1處(實際${n})`)
         let nAll = [...code.matchAll(/\brd(\.int|\.read)?\('timeToleranceRemove'/g)].length
         assert.ok(nAll === 0, `WDwdataFtp不得以rd、rd.int、rd.read讀取timeToleranceRemove(實際${nAll})`)
-        assert.ok(!reOld.test(code), 'WDwdataFtp不得再用isp0int或cdbl')
-        let posRead = code.indexOf(`rd.strict('timeToleranceRemove',`)
+        assert.ok(!reOld.test(code), 'WDwdataFtp不得自行判定或轉換整數(由rd.strictInt為之)')
+        let posRead = code.indexOf(`rd.strictInt('timeToleranceRemove',`)
         let posFirstCreate = code.indexOf('fsCreateFolder(')
         assert.ok(posRead > 0 && posFirstCreate > posRead, 'timeToleranceRemove須於建立任一資料夾前檢測')
     })
 
-    it('接線: WDwdataFtp之8個資料夾鍵(寫入、清空或刪除目標)各經rdFd(rd.strictPath, 拒純空白)讀取恰1處, 不以rd(寬鬆讀取)讀取; 8鍵讀完檢測後才建立資料夾', function() {
+    it('接線: WDwdataFtp之8個資料夾鍵(寫入、清空或刪除目標)各經rdFd(rd.strictPath, 拒純空白與不能建立之名稱, 轉為絕對路徑)讀取恰1處, 不以rd(寬鬆讀取)讀取; 8鍵讀完檢測後才建立資料夾', function() {
         let keys = ['fdTagRemove', 'fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
         let srcFtp = fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8')
         let code = srcFtp.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
-        assert.ok(/\brd\.strictPath\(key, def, \{ nonBlank: true \}\)/.test(code), 'rdFd須以rd.strictPath讀取並檢測(空字串、純空白、含NUL)')
+        assert.ok(/\btoAbsPath\(rd\.strictPath\(key, def, \{ nonBlank: true, winName: true \}\)\)/.test(code), 'rdFd須以rd.strictPath讀取並檢測(空字串、純空白、含NUL、不能建立之名稱), 再轉為絕對路徑')
         assert.ok(!/\bchkPath\b/.test(code), 'WDwdataFtp之路徑檢測皆經rd.strictPath與readDownloadTemp, 不另自行檢測')
         for (let k of keys) {
             let n = [...code.matchAll(new RegExp(`\\brdFd\\('${k}',`, 'g'))].length

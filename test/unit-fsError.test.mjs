@@ -10,7 +10,7 @@ import { mkMountLink, rmMountLink } from './lib/mountLink.mjs'
 
 
 //規格(sgud/rule/rulebook_fs.md之R-FSE-01、R-FSE-02、R-FSE-04): wsemi之檔案函數(fsCreateFolder、fsCleanFolder等)失敗時回傳{ error }而不拋錯, WDwdataFtp之預設函數須檢查回傳,
-//失敗即以wsemi之chkFsResult拋出本套件之固定訊息(不帶路徑), 系統錯誤碼設於code; 以fs直接操作者亦為固定訊息並帶原錯誤之code(沒有者不設; genFixedErr):
+//失敗即以wsemi之chkFsResult拋出本套件之固定訊息(不帶路徑), 系統錯誤碼設於code; 以fs直接操作者亦為固定訊息並帶原錯誤之code(沒有者不設; 同由chkFsResult):
 //error事件與srLog.error之紀錄(逐項函數、下載階段、move-files-to-storage)有系統錯誤碼時另有code欄, 本輪結果failed之各項只有訊息
 //1. 預設funAdd、funModify建立結果夾或移除結果夾舊檔失敗: 該項列failed、不進fdDwCurrent、不搬入fdDwStorage, 其餘項照常處理, 下輪排除原因後重試成功
 //2. 預設funDownload清空fdDwAttime或沿用前次檔案失敗: 取消本輪, 不逐項處理, fdDwCurrent、fdDwStorage、fdResult維持前次內容, 下輪重試
@@ -658,13 +658,13 @@ describe('fsError', function() {
         assert.deepStrictEqual(r.evsAll, [{ event: 'proc-remove-callfun-remove', id: 'a.txt', msg: msgNotFolder }])
     })
 
-    it('接線: src不得直接以fs寫檔, 以fs直接操作而拋之固定訊息皆經genFixedErr(3處)', () => {
+    it('接線: src不得直接以fs寫檔, 以fs直接操作而拋之固定訊息皆經chkFsResult({ error: err }, 訊息)(3處)', () => {
         let strip = (v) => v.split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')
         let nums = {}
         for (let name of fs.readdirSync('./src').filter((v) => v.endsWith('.mjs'))) {
             let code = strip(fs.readFileSync(`./src/${name}`, 'utf8'))
             assert.deepStrictEqual([...code.matchAll(/\bfs\.(?:promises\.)?(?:write|append)\w*\(/g)], [], name)
-            let n = [...code.matchAll(/\bthrow genFixedErr\(/g)].length
+            let n = [...code.matchAll(/\bchkFsResult\(\{ error: err \}, `/g)].length
             if (n > 0) {
                 nums[name] = n
             }

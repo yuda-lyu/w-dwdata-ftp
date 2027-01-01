@@ -14,7 +14,7 @@
 | `rulebook_download.md` | `downloadFiles`:逐檔下載與重試、失敗檔與整輪失敗、回傳形狀、下載暫存區、逾時、opt 與 `st` 之讀取、觀察回調、錯誤文字之遮罩、同名檔、暫存夾同時只供一個下載使用 | §1 downloadFiles(R-DL-01～R-DL-15) |
 | `rulebook_task.md` | `WDwdataFtp`:全量模式、失敗與取消時之搬入、選項轉交、本輪結果、同一本機檔之認定、大小寫、工作資料夾互不重疊;使用端 `srLog` 與回呼之讀取及呼叫 | §2 WDwdataFtp(R-WD-01～R-WD-09)、§8 讀取與呼叫使用端紀錄函數、回呼(R-LOG-01、R-LOG-02) |
 | `rulebook_fs.md` | wsemi 列舉函數之層數與同類判定;檔案函數之失敗回傳須檢查、固定錯誤訊息、先寫新結果後移除舊項目、讀不到狀態不當成不存在(含站點表) | §4 wsemi 列舉函數之用法(R-WS-01～R-WS-04)、§6 檔案操作之失敗回傳(R-FSE-01～R-FSE-06) |
-| `rulebook_path.md` | 伺服器回報之名稱、主鍵值用於本機路徑前之檢查;寫入目標路徑之檢測與分類表、`timeToleranceRemove` | §5 伺服器回報之名稱用於本機路徑(R-SN-01～R-SN-06)、§7 主鍵值用於本機路徑(R-PK-01)、§9 寫入目標之路徑與刪除任務之防抖時長(R-WT-01～R-WT-04) |
+| `rulebook_path.md` | 伺服器回報之名稱、主鍵值用於本機路徑前之檢查;寫入目標路徑之檢測與分類表、相對路徑之定案、本身為連結之拒絕、`timeToleranceRemove` | §5 伺服器回報之名稱用於本機路徑(R-SN-01～R-SN-06)、§7 主鍵值用於本機路徑(R-PK-01)、§9 寫入目標之路徑與刪除任務之防抖時長(R-WT-01～R-WT-06) |
 
 ## 3. 範圍外(本套件不處理,由他套件或使用端處理)
 
@@ -22,5 +22,5 @@
 - 逐項處理之失敗隔離(單項失敗不中止本輪)、各項是否成功之判定與本輪結果物件之產生:屬 w-data-scheduler(1.0.77 起);本套件依結果決定 `fdDwStorage` 之搬移(R-WD-03、R-WD-04)並轉傳結果(R-WD-06)。
 - `fdDwAttime → fdDwCurrent` 之更新(1.1.46 起只收處理成功之項):屬 w-dwdata-builder;`WDwdataFtp` 預設比對基準為 `fdDwStorage`,使用端若自給以其他儲存區為基準之 `funGetCurrent` 須自行留意。
 - 以鏡像方式同步 `downloadFiles` 結果之使用端(清單內沒有即刪除):須自行處理 `failed` 內之檔案(例如沿用前次檔案),否則失敗之檔會被視為已刪除。
-- 本輪清單內僅大小寫不同之兩個 id、主鍵值能否作檔名(新增與變更項)、`fdDwAttime` 與 `fdDwCurrent` 本身為連結者之拒絕:屬 w-dwdata-builder(1.1.79 起),本套件不另寫判定;對本套件之結果見 R-PK-01、R-WD-07、R-WD-09。
+- 本輪清單內僅大小寫不同之兩個 id、主鍵值能否作檔名(新增與變更項):屬 w-dwdata-builder(1.1.79 起),本套件不另寫判定;對本套件之結果見 R-PK-01、R-WD-07。`fdDwAttime` 與 `fdDwCurrent` 本身為連結者該套件亦拒絕,惟本套件先建立各工作資料夾才呼叫它,故自行於建夾之前先判(R-WT-06)。
 - 任務清單檔(`fdTaskCpSrc`、`fdTaskCpActualSrc`,w-data-scheduler 以 wsemi `fsTaskCp` 儲存):寫入失敗與建夾失敗不回報、名稱 `__proto__` 不被儲存;不影響本套件之搬移判定。

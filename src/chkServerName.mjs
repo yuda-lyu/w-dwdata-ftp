@@ -1,5 +1,5 @@
 //本模組為外來名稱(伺服器回報之檔名, 以及作為本機路徑一段之主鍵值)用於本機路徑前之檢查(單一擁有者, 規則R-SN-01～R-SN-03、R-SN-05、R-PK-01);
-//單一名稱與落點之判定用wsemi之isFileName與isPathInside, 本模組只持有本套件之組合與比對規則:
+//單一名稱、落點之判定與不分大小寫之比對鍵用wsemi之isFileName、isPathInside與foldFileName, 本模組只持有本套件之組合與比對規則:
 //  要新建之名稱(伺服器檔名、主鍵值; 主鍵值先字串化)以isNewName判定, 各平台同一規則(dspec輸入參數之檢測機制S4: 不隨執行環境改變): 非空字串、非'.'與'..'、不含'/'、反斜線與NUL、
 //  冒號、< > " | ? *、控制字元、尾端之點與空白、保留裝置名(含加副檔名者); Windows上僅大小寫不同之兩檔由splitNames拒之;
 //  既有之項目依平台判定(舊版寫入之此類檔須能認出與刪除): 儲存與暫存資料夾內之檔用isLocalName、namesKeep、isCreatable(能否以該名稱再寫一份), 待刪除之結果夾用getFpItemPrev;
@@ -9,6 +9,7 @@ import path from 'path'
 import isstr from 'wsemi/src/isstr.mjs'
 import isFileName from 'wsemi/src/isFileName.mjs'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
+import foldFileName from 'wsemi/src/foldFileName.mjs'
 
 
 //msgName, 名稱無法原樣存為目標資料夾內之單一檔案時之固定訊息
@@ -24,15 +25,6 @@ let msgCase = `invalid names from the server: must not differ only in letter cas
 let isStrictInside = (fdBase, fp, pm = path) => {
     let sub = (s) => s.split('\u{0000}').join('\u{FFFD}')
     return isPathInside(sub(fdBase), sub(fp), { path: pm })
-}
-
-
-//fold, 逐字元轉小寫(長度不變者)作為不分大小寫之比對鍵(依w-ftp以NTFS實測之作法: 轉大寫會漏判'ᾳ'類並誤併'ı'與'i'、'ſ'與's')
-let fold = (s) => {
-    return Array.from(s, (c) => {
-        let u = c.toLowerCase()
-        return u.length === c.length ? u : c
-    }).join('')
 }
 
 
@@ -77,13 +69,13 @@ let splitNames = (fd, names, platform = process.platform, pm = path) => {
         items.push({ name, fp })
     }
 
-    //clash, 本機不分大小寫(win32)時, 同一比對鍵有兩個以上不同名稱者
+    //clash, 本機不分大小寫(win32)時, 同一比對鍵(foldFileName, 各名稱已為字串)有兩個以上不同名稱者
     let clash = []
     if (platform === 'win32') {
         let first = new Map()
         let bad = new Set()
         for (let v of items) {
-            let k = fold(v.name)
+            let k = foldFileName(v.name)
             if (!first.has(k)) {
                 first.set(k, v.name)
             }
@@ -91,8 +83,8 @@ let splitNames = (fd, names, platform = process.platform, pm = path) => {
                 bad.add(k)
             }
         }
-        clash = items.filter((v) => bad.has(fold(v.name))).map((v) => v.name)
-        items = items.filter((v) => !bad.has(fold(v.name)))
+        clash = items.filter((v) => bad.has(foldFileName(v.name))).map((v) => v.name)
+        items = items.filter((v) => !bad.has(foldFileName(v.name)))
     }
 
     return { items, invalid, clash }
@@ -102,7 +94,7 @@ let splitNames = (fd, names, platform = process.platform, pm = path) => {
 //namesKeep, 供沿用前次檔案: 自本機列舉之檔名namesLocal取出與任一被拒名稱namesRejected指向同一本機檔者(Windows不分大小寫, 其他平台須完全相同);
 //  回傳值皆取自namesLocal; 不能作為單一檔名之本機檔名(含反斜線者)不取
 let namesKeep = (namesLocal, namesRejected, platform = process.platform) => {
-    let key = (s) => (platform === 'win32' ? fold(s) : s)
+    let key = (s) => (platform === 'win32' ? foldFileName(s) : s)
     let kp = new Set(namesRejected.filter((s) => typeof s === 'string').map(key))
     return namesLocal.filter((s) => isFileName(s, { platform }) && kp.has(key(s)))
 }
@@ -161,7 +153,6 @@ let chkServerName = {
     msgIndex,
     isNameFit,
     isStrictInside,
-    fold,
     splitNames,
     namesKeep,
     isCreatable,

@@ -484,7 +484,7 @@ describe('folderOverlap', function() {
         await chkRun(fds, { ...stBase, fdDownloadTemp: `${cs2}/d` })
     })
 
-    //fdDwStorageTemp、fdDwStorage本身即為連結時, wsemi之清空與列舉不接受; fdDwAttime、fdDwCurrent本身即為連結時, w-dwdata-builder拒絕(見下一案); 故此4夾以「上層為連結」給定
+    //fdDwStorageTemp、fdDwStorage本身即為連結時, wsemi之清空與列舉不接受; fdDwAttime、fdDwCurrent本身即為連結時即拒(見其下各案); 故此4夾以「上層為連結」給定
     it('WDwdataFtp: 經junction給定(夾本身或其上層)而實際位置仍互不相干者照常跑完一輪, 結果與直給相同', async function() {
         let cs = `${root}/ok/links`
         let fds = foldersOf(cs)
@@ -503,20 +503,47 @@ describe('folderOverlap', function() {
         await chkRun(fds, { ...stBase, fdDownloadTemp: `${cs}/ln/wtemp` })
     })
 
-    //規格(R-WD-09之限制): 此兩夾本身為連結者由w-dwdata-builder拒絕, 不執行任何一輪; 其時本套件已建立各工作資料夾
+    //規格(R-WT-06): 此兩夾本身為連結者於建立任何資料夾之前以固定訊息拒絕(訊息同w-dwdata-builder), 路徑以分隔字元或.結尾者亦同
     for (let k of ['fdDwAttime', 'fdDwCurrent']) {
-        it(`WDwdataFtp: ${k}本身為連結時以固定訊息拒絕, 不連線, 連結與其指向處之內容不變`, async function() {
+        it(`WDwdataFtp: ${k}本身為連結時以固定訊息拒絕, 不建立任何資料夾, 不連線, 連結與其指向處之內容不變`, async function() {
             let cs = `${root}/self/${k}`
             seed(`${cs}/real`)
             mkLink(`${cs}/real`, `${cs}/ln`)
-            let fds = foldersOf(cs, { [k]: `${cs}/ln` })
-            let n = srv.getConnections()
-            let r = await tryBuild(fds)
-            assert.strict.equal(r.msg, `invalid ${k}: must not be a symbolic link or junction`)
-            assert.strict.equal(srv.getConnections() - n, 0)
-            assert.strict.deepEqual(treeOf(`${cs}/real`), [['keep.txt', 'keep-real']])
+            let msg = `invalid ${k}: must not be a symbolic link or junction`
+            for (let tail of ['', '/', '/.']) {
+                await chkReject(cs, foldersOf(cs, { [k]: `${cs}/ln${tail}` }), msg)
+            }
             assert.ok(fs.lstatSync(`${cs}/ln`).isSymbolicLink())
-            assert.strict.deepEqual(readFiles(fds.fdResult), [])
+
+            //次序: 資料夾關係與st之檢測先於此判定
+            await chkReject(cs, foldersOf(cs, { [k]: `${cs}/ln`, fdResult: `${cs}/real/sub` }), msgOverlap)
+            await chkReject(cs, foldersOf(cs, { [k]: `${cs}/ln` }), 'invalid st.hostname: must be a non-empty string', { ...stBase, hostname: '' })
+
+            //自給funDownload時亦判定
+            await chkReject(cs, { ...foldersOf(cs, { [k]: `${cs}/ln` }), funDownload: async() => [] }, msg)
+        })
+
+        //「連結/../x」所到之處因系統而異: Windows以字面消去.., 其他平台由連結之目標往上; 判定須與系統實際所到者一致
+        it(`WDwdataFtp: ${k}為「連結/../x」時依系統實際所到之處判定, 不以字面所見之另一項目誤拒或漏拒`, async function() {
+            let msgLink = `invalid ${k}: must not be a symbolic link or junction`
+            let tryOne = async(name) => {
+                let cs = `${root}/up/${k}-${name}`
+                fs.mkdirSync(`${cs}/real/deep`, { recursive: true })
+                mkLink(`${cs}/real/deep`, `${cs}/alias`) //alias/..於其他平台為real, 於Windows為cs
+                mkLink(`${cs}/real/deep`, `${cs}/x1`) //只有字面所見者為連結
+                mkLink(`${cs}/real/deep`, `${cs}/real/x2`) //只有實際所到者為連結
+                let r = await tryBuild({ ...foldersOf(cs, { [k]: `${cs}/alias/../${name}` }), funDownload: async() => [] })
+                return [r.msg, fs.existsSync(`${cs}/nx`), fs.existsSync(`${cs}/real/x1`)]
+            }
+            let r1 = await tryOne('x1')
+            let r2 = await tryOne('x2')
+            if (process.platform === 'win32') {
+                assert.strict.deepEqual([r1, r2], [[msgLink, false, false], ['resolved', true, false]])
+            }
+            else {
+                //x1之訊息不驗: 所裝w-dwdata-builder以字面消去..判定連結者仍由其拒絕; 本套件之判定由已建立各資料夾分辨
+                assert.strict.deepEqual([r1.slice(1), r2], [[true, true], [msgLink, false, false]])
+            }
         })
     }
 

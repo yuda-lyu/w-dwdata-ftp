@@ -175,7 +175,7 @@ describe('writeTarget', function() {
 
     }
 
-    //對照: 只拒純空白, 名稱含空白者為有效路徑且不修剪(整串開頭帶空白者, 所建之資料夾名稱亦帶開頭空白); 尾端帶空白者於Windows建不出, 見下一案
+    //對照: 只拒純空白, 名稱含空白者為有效路徑且不修剪(整串開頭帶空白者, 所建之資料夾名稱亦帶開頭空白); 尾端帶空白者於Windows建不出, 見其下各案
     it('WDwdataFtp: 資料夾名稱含空白(非純空白, 含開頭帶空白者)為有效路徑, 不修剪, 照常運作', async function() {
         let env = await setup(`${root}/spaceName`, { files: [['a.txt', 'x']] })
         try {
@@ -197,29 +197,42 @@ describe('writeTarget', function() {
         }
     })
 
-    it('WDwdataFtp: 資料夾名稱尾端為空白或點, 或為保留裝置名者, 該輪失敗而不建立該資料夾(Windows)', async function() {
-        if (process.platform !== 'win32') {
-            this.skip() //其他平台為合法名稱
-        }
-        for (let name of [' dw storage ', 'dwStorage.', 'nul']) {
+    //名稱不能建立者(判定同wsemi之建立資料夾函數, 只於Windows)於入口拒絕, 先於建立任何資料夾(R-WT-01)
+    let descName = 'must not contain a name that is reserved on Windows or ends with a dot or space'
+    let descChar = 'must not contain a name with control characters or <>:"|?*'
+    for (let [title, bad, desc] of [
+        ['結尾為點', './dwStorage.', descName],
+        ['結尾為空白', ' dw storage ', descName],
+        ['為保留裝置名', 'nul', descName],
+        ['之上層為保留裝置名', './con/a', descName],
+        ['含不允許之字元', './a<b', descChar],
+        ['含冒號', './a:b', descChar],
+        ['之上層含不允許之字元', './a?b/c', 'must not contain a parent folder name with control characters or <>:"|?*'],
+    ]) {
+        it(`WDwdataFtp: 八個資料夾之名稱${title}者即拒絕(固定訊息), 不建立任何資料夾(Windows)`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip() //其他平台為合法名稱
+            }
             let env = await setup(`${root}/badName`, { files: [['a.txt', 'x']] })
             try {
-                let r = await run(env, { fdDwStorage: name, fdResult: './fd result' })
-                assert.strict.deepEqual({
-                    res: r.res,
-                    errors: r.errors.map((v) => [v.event, v.code]),
-                    names: fs.readdirSync(dirCwd).sort(),
-                }, {
-                    res: { success: { add: [], modify: [], remove: [] }, failed: [], msgCancel: 'error at proc-callfun-getCurrent', compare: null },
-                    errors: [['proc-callfun-getCurrent', 'ENOENT']],
-                    names: ['fd result'],
-                }, name)
+                for (let key of keysFd) {
+                    let opt = {}
+                    for (let k of keysFd) {
+                        opt[k] = `./nx/${k}`
+                    }
+                    let msg = 'resolved'
+                    await run(env, { ...opt, [key]: bad })
+                        .catch((err) => {
+                            msg = getMsg(err)
+                        })
+                    assert.strict.deepEqual([msg, fs.readdirSync(dirCwd)], [`invalid opt.${key}: ${desc}`, []], key)
+                }
             }
             finally {
                 await env.clean()
             }
-        }
-    })
+        })
+    }
 
     it('WDwdataFtp: 資料夾鍵為null或undefined視為未給而用預設夾(其餘有效時照常運作, 預設夾落於cwd)', async function() {
         let env = await setup(`${root}/dflt`, { files: [['a.txt', 'x']] })

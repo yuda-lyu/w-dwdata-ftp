@@ -7,7 +7,7 @@ import chkServerName from '../src/chkServerName.mjs'
 //單一名稱與落點之判定交wsemi之isFileName與isPathInside, 本檔以各平台之參數驗本套件所用之組合(接線: win32Strict、平台、落點)
 describe('serverName', function() {
 
-    let { isStrictInside, fold, splitNames } = chkServerName
+    let { isStrictInside, splitNames } = chkServerName
 
     //withPlatform, 以platform取代process.platform執行同步函數fun(驗判定不隨執行環境改變)
     let withPlatform = (platform, fun) => {
@@ -153,9 +153,9 @@ describe('serverName', function() {
     })
 
     it('splitNames: Windows上僅大小寫不同之各名稱全部列入clash, 完全相同之重複與無效名稱不計; 非Windows不查', function() {
-        let names = ['Data.csv', 'ok.txt', 'DATA.CSV', 'data.csv', 'dup', 'dup', 'x.', 'X', 'ᾼ.x', 'ᾳ.x', 'ı', 'i', 'ſ', 's', 'Two', 'tWo']
+        let names = ['Data.csv', 'ok.txt', 'DATA.CSV', 'data.csv', 'dup', 'dup', 'x.', 'X', 'ᾼ.x', 'ᾳ.x', 'ı', 'i', 'ſ', 's', 'µ', 'μ', 'İ.x', 'i.x', 'Two', 'tWo'] //以wsemi之foldFileName比對: 併ᾼ與ᾳ, 不併ı與i、ſ與s、µ與μ、İ與i
         let r = splitNames('C:\\a\\out', names, 'win32', path.win32)
-        assert.deepStrictEqual(r.items.map((v) => v.name), ['ok.txt', 'dup', 'dup', 'X', 'ı', 'i', 'ſ', 's'])
+        assert.deepStrictEqual(r.items.map((v) => v.name), ['ok.txt', 'dup', 'dup', 'X', 'ı', 'i', 'ſ', 's', 'µ', 'μ', 'İ.x', 'i.x'])
         assert.deepStrictEqual(r.invalid, ['x.'])
         assert.deepStrictEqual(r.clash, ['Data.csv', 'DATA.CSV', 'data.csv', 'ᾼ.x', 'ᾳ.x', 'Two', 'tWo'])
         let r2 = splitNames('/a/out', names, 'linux', path.posix)
@@ -181,15 +181,6 @@ describe('serverName', function() {
             assert.strictEqual(isNameFit(name, 'linux'), other, `linux ${show}`)
             assert.strictEqual(isNameFit(name), process.platform === 'win32' ? win : other, `未給平台 ${show}`)
         }
-    })
-
-    it('fold: 以逐字元轉小寫(長度不變者)為比對鍵, 不誤併ı與i、ſ與s、µ與μ, 併ᾼ與ᾳ', function() {
-        assert.ok(fold('AbC.TXT') === fold('abc.txt'), '英文字母不分大小寫')
-        assert.ok(fold('ı') !== fold('i'), 'ı與i不併')
-        assert.ok(fold('ſ') !== fold('s'), 'ſ與s不併')
-        assert.ok(fold('µ') !== fold('μ'), 'µ與μ不併')
-        assert.ok(fold('ᾼ') === fold('ᾳ'), 'ᾼ與ᾳ併(轉大寫會漏判)')
-        assert.ok(fold('İ') === 'İ', '轉小寫後長度改變者保留原字元')
     })
 
 })

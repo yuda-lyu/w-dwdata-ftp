@@ -53,3 +53,11 @@
 | 2026-12-29 | 自有套件 | w-ftp | #47 低。使用端須於清空或建立資料夾之前確認連線設定有效,目前只能建構一次 `WFtp` 而不使用,並把訊息內之 `opt` 改稱自己之參數名。建議公開只檢測不建立之函數(可給參數名稱),回傳固定訊息與檢測通過之快照 | 本庫 `src/readSt.mjs` |
 | 2026-12-31 | 自有套件 | w-dwdata-ftp(本套件) | #48 低。`fdDwAttime`、`fdDwCurrent` 本身為連結者由 `w-dwdata-builder` 1.1.79 拒絕,而本庫於呼叫它之前已建立各工作資料夾,故拒絕後留下空資料夾,與 R-WD-09「建立任何資料夾前即拒」之其他情形不同。建議比照 `w-dwdata-tweq`、`w-dwdata-tweqod`,於建立資料夾之前以 `fsGetEntryKind` 先判。本輪不改 `src`,README 已載明 | `src/WDwdataFtp.mjs` 之 `fsCreateFolder(fd)` 與 `WDwdataBuilder(optBdr)` 之先後;`test/unit-folderOverlap.test.mjs`〈本身為連結時以固定訊息拒絕〉 |
 | 2026-12-31 | 自有套件 | w-dwdata-ftp(承接 #48) | #49 採納:下一次更新於建立任何工作資料夾之前先判 `fdDwAttime`、`fdDwCurrent` 是否本身為連結,訊息同 `w-dwdata-builder` | 主控裁定;`src/WDwdataFtp.mjs` |
+| 2027-01-01 | 處置 | 承接 #45 | #50 已做:8 個資料夾鍵以 `rd.strictPath` 之 `winName` 於入口拒絕不能建立之名稱,先於建立任何資料夾;判定與 wsemi 之建立資料夾函數為同一實作,`con.txt` 照收 | R-WT-01;`test/unit-writeTarget.test.mjs` |
+| 2027-01-01 | 處置 | 承接 #48、#49 | #51 已做:`fdDwAttime`、`fdDwCurrent` 本身為連結者於建夾之前拒絕,訊息同 `w-dwdata-builder`;種類讀不到者亦於此拒絕(帶 `code`) | R-WT-06;`src/chkFolderLink.mjs`;`test/unit-folderOverlap.test.mjs`、`test/unit-fsState.test.mjs` |
+| 2027-01-01 | 自有套件 | wsemi(工作資料夾之路徑) | #52 「相對路徑於檢測後定案為絕對路徑(Windows 以外不消去 `..`)」(`src/toAbsPath.mjs`)與「工作資料夾本身是否為連結,依作業系統實際到達之項目判定」(`src/chkFolderLink.mjs`)於 `w-dwdata-builder`、`w-dwdata-tweqod`、`w-dwdata-tweq`、本套件各有一份同樣內容,前者 `w-data-scheduler` 亦有;提案:由 wsemi 提供後各套件改用。`strictPath` 之 `abs: true` 會以字面消去 `..`,不合此用 | 本庫 `test/unit-paths.test.mjs` 所列之兩平台各值 |
+| 2027-01-01 | 自有套件 | w-dwdata-ftp(本套件) | #53 低。Windows 以外:`splitNames`、`getFpInside`(`src/chkServerName.mjs`)以 `pm.resolve(資料夾)` 組出本機路徑,會以字面消去 `..`;資料夾選項為「連結/../x」者,清空與列舉所到之處為作業系統依原路徑解析者,兩者可能不同。既有行為,本輪不改。建議改以原路徑接名稱後再判定落點 | 讀碼所見,未實跑 |
+| 2027-01-01 | 自有套件 | w-dwdata-ftp(本套件) | #54 低。`st.fdDownloadTemp` 與 `downloadFiles` 第 2 參數同為寫入目標,Windows 上給不能建立之名稱時不於入口拒絕。建議一併帶 `winName`,訊息同 8 個資料夾鍵 | `src/readDownloadTemp.mjs`、`src/downloadFiles.mjs` |
+| 2027-01-01 | 處置 | 承接 2026-12-02 wsemi(`getOptReader` 缺嚴格版之整數讀取) | #55 wsemi 已提供 `rd.strictInt`,`timeToleranceRemove` 已改用;以 12,102 種輸入與改前比對,收受、轉值、訊息 0 處不同 | `src/WDwdataFtp.mjs`;R-WT-04 |
+| 2027-01-01 | 處置 | 承接 #52 | #56 **處置(2027-01-01)**:前者由主控併入既有之共用函數提案,待裁定;後者於 `wsemi` 下一輪評估以 `fsGetEntryKind` 之選項提供.定案前各套件維持內部檔,內容一致 | 主控裁定 |
+| 2027-01-01 | 處置 | 承接 #53、#54 | #57 採納,低,排入本套件下一次更新 | 主控裁定 |

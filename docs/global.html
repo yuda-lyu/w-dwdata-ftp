@@ -144,7 +144,7 @@
 <p>執行階段最新hash數據放置於fdDwAttime，結束前只把本輪處理成功之項更新至fdDwCurrent(全部成功時為完全同步；處理失敗或未處理之項維持前次內容、下輪重試；本輪取消時不更新)，見w-dwdata-builder</p>
 <p>執行階段最新數據放置於fdDwStorageTemp，前次數據放置於fdDwStorage，下載完成之輪於結束前會將fdDwStorageTemp內未變更與已處理成功之檔案搬入fdDwStorage(全量模式為鏡像同步，增量模式為複製)，再清空fdDwStorageTemp；本輪取消(結果之msgCancel有值，例如取得既有數據或比對階段錯誤、'no difference')時不搬移，fdDwStorage維持前次內容，僅清空fdDwStorageTemp</p>
 <p>預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、寫入、改名、刪除資料夾或檔案)失敗時拋出錯誤(本套件之固定訊息如'can not delete the result folder'，不帶路徑；系統錯誤碼如'EPERM'設於錯誤之code，事件物件之error事件與srLog.error之proc-*、move-files-to-storage紀錄於錯誤帶code時另有code欄，本輪結果failed之各項只有訊息)：
-funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，皆於其後確認結果，項目仍在或讀不到狀態者視為失敗。
+funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，讀不到該項目之狀態者視為失敗，不當成已刪除。
 建構時各資料夾之建立失敗不於當下回報，於該輪由上述檢查或讀取失敗現形(fdTaskCpActualSrc、fdTaskCpSrc屬w-data-scheduler)</p>
 <p>預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為<code>fdResult/&lt;id&gt;</code>內之暫存檔，再改名取代<code>&lt;id&gt;</code>(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
 寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；<code>fdResult/&lt;id&gt;</code>為連結資料夾，或<code>&lt;id&gt;/&lt;id&gt;</code>位置為資料夾者，該項失敗</p>
@@ -160,7 +160,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WDwdataFtp.mjs.html">WDwdataFtp.mjs</a>, <a href="WDwdataFtp.mjs.html#line194">line 194</a>
+        <a href="WDwdataFtp.mjs.html">WDwdataFtp.mjs</a>, <a href="WDwdataFtp.mjs.html#line195">line 195</a>
     </li></ul></dd>
     
 
@@ -606,7 +606,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為影響刪除任務之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、純空白、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.&lt;鍵&gt;: must be a non-empty string'、'invalid opt.&lt;鍵&gt;: must be a non-blank string'(純空白)、'invalid opt.&lt;鍵&gt;: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid opt.&lt;鍵&gt;: must not contain a NUL character'(不含輸入值，不改用預設)，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設。8個工作資料夾(含未給而取預設者)另須依實際位置(跟進junction與符號連結、8.3短名、\?\前綴；尚不存在者依最長之既存上層推算)互不相同且互不包含，否則於建立任一資料夾前reject固定訊息'invalid working folders: they must not be the same or contain one another'，任一夾之實際位置無從判定(懸空連結、無權限)者reject固定訊息'invalid working folders: they must be paths whose real location can be read'(皆不含路徑)，預設{}</p>
+            <td class="description last"><p>輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為影響刪除任務之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、純空白、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.&lt;鍵&gt;: must be a non-empty string'、'invalid opt.&lt;鍵&gt;: must be a non-blank string'(純空白)、'invalid opt.&lt;鍵&gt;: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid opt.&lt;鍵&gt;: must not contain a NUL character'(不含輸入值，不改用預設)，於Windows路徑有一段不能建立(含&lt; &gt; : &quot; | ? *或控制字元、以點或空白結尾、為保留裝置名如con)者亦reject'invalid opt.&lt;鍵&gt;: must not contain a …'，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設。8個工作資料夾(含未給而取預設者)另須依實際位置(跟進junction與符號連結、8.3短名、\?\前綴；尚不存在者依最長之既存上層推算)互不相同且互不包含，否則於建立任一資料夾前reject固定訊息'invalid working folders: they must not be the same or contain one another'，任一夾之實際位置無從判定(懸空連結、無權限)者reject固定訊息'invalid working folders: they must be paths whose real location can be read'(皆不含路徑)；fdDwAttime與fdDwCurrent本身不得為符號連結或junction，否則於建立任一資料夾前reject固定訊息'invalid &lt;鍵&gt;: must not be a symbolic link or junction'(判定對象為作業系統依該路徑實際到達之項目，路徑以分隔字元結尾者亦同)，其上層可為連結。8個工作資料夾與st.fdDownloadTemp之相對路徑(含預設值)於呼叫當下依工作目錄定案為絕對路徑，其後改變工作目錄不影響各階段，預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -1749,7 +1749,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
 名稱須為單一名稱(非空字串、非'.'與'..'、不含'/'、反斜線與NUL)，不含冒號、&lt; &gt; &quot; | ? *與控制字元(0x01～0x1F)，尾端不為點或空白，且不為保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9、CONIN$、CONOUT$等，加副檔名者亦同)，各平台同一規則(以wsemi之isFileName判定)，
 組出之本機路徑並須嚴格位於fdDwStorageTemp內(以wsemi之isPathInside判定)(以上訊息為'invalid name from the server: must be a file name that can be saved inside fdDwStorageTemp')；
 Windows另拒僅大小寫不同而落在同一本機檔之各檔(訊息為'invalid names from the server: must not differ only in letter case')；FTP之列表解析會先修剪名稱首尾之空白，故FTP下載取修剪後之名稱</p>
-<p>下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除(含一直讀不到其狀態而無法確認已不存在，訊息'can not remove the residue of a failed file')、起手清空fdDwStorageTemp失敗(含清空後仍有項目或無法列舉確認；訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)</p>
+<p>下列情形視為整輪失敗，reject並清空fdDwStorageTemp，不回傳空清單當成功：連線建立失敗、列舉檔案(ls)失敗、重新連線失敗(最多嘗試1+retry次)、有檔案須下載而全部皆失敗(reject之錯誤物件另帶failed)、失敗後殘檔無法刪除(含一直讀不到其狀態而無法確認已不存在，訊息'can not remove the residue of a failed file')、起手清空fdDwStorageTemp失敗(含讀不到其狀態或無法列舉；訊息'can not clean the folder fdDwStorageTemp'，系統錯誤碼設於code)</p>
 <p>因失敗之檔不在files內，使用端若以鏡像方式同步(files內沒有即視為已刪除)，須自行處理failed內之檔案(例如沿用前次檔案)，否則失敗之檔會被視為已刪除</p>
 <p>同一行程內另一個進行中之下載(含WDwdataFtp之預設下載函數，佔用至其該輪結束)使用相同或互相包含之fdDwStorageTemp(依實際位置判定)者，於清空前reject固定訊息'invalid fdDwStorageTemp: must not overlap the folder of a download in progress'；不同行程之間無從得知，須各給一個資料夾</p>
 <p>注意：本版回傳型態由陣列改為物件{ files, failed }；傳輸單一檔案之時限opt.timeFile預設100000ms(SFTP自w-ftp 1.0.75起亦受此時限約束，大檔須自行給較大值)；
@@ -1759,7 +1759,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadFiles.mjs.html">downloadFiles.mjs</a>, <a href="downloadFiles.mjs.html#line112">line 112</a>
+        <a href="downloadFiles.mjs.html">downloadFiles.mjs</a>, <a href="downloadFiles.mjs.html#line113">line 113</a>
     </li></ul></dd>
     
 
@@ -2158,7 +2158,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
                 </td>
             
 
-            <td class="description last"><p>輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給</p></td>
+            <td class="description last"><p>輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給；相對路徑(含預設值)於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載</p></td>
         </tr>
 
     
@@ -2201,7 +2201,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
                 </td>
             
 
-            <td class="description last"><p>輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載</p></td>
+            <td class="description last"><p>輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載；相對路徑於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載</p></td>
         </tr>
 
     
@@ -2659,7 +2659,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 31 2026 15:25:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 10:04:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

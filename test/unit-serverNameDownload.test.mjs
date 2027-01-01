@@ -9,6 +9,7 @@ import downloadFiles from '../src/downloadFiles.mjs'
 import WDwdataFtp from '../src/WDwdataFtp.mjs'
 import fakeSftpServer from './lib/fakeSftpServer.mjs'
 import fakeFtpServer from './lib/fakeFtpServer.mjs'
+import { mockFs } from './lib/wdEnv.mjs'
 
 
 //規格(downloadFiles與WDwdataFtp之JSDoc, 規則R-SN-01～R-SN-05):
@@ -503,6 +504,30 @@ describe('serverNameDownload', function() {
         let r2 = await runRound(env, fdsW)
         assert.deepStrictEqual(r2.ids, { add: [], modify: [], remove: [] })
         assert.deepStrictEqual(r2.res.msgCancel, 'no difference')
+    })
+
+    //規格(R-FSE-06): 刪除失敗者不得當成已刪除, 固定訊息帶系統錯誤碼; 先刪除多出之項目才寫入, 故失敗時不寫入其他檔
+    it('規則R-FSE-06: 全量模式而有檔留在原處時, 多出之資料夾或檔案刪不掉者以固定訊息紀錄, 該項與留在原處之檔皆不變, 內容不同之檔不寫入(Windows)', async function() {
+        if (!isWin) {
+            this.skip() //非Windows收保留名, 沒有留在原處之檔
+        }
+        for (let [tag, method, rel] of [['folder', 'rmSync', 'sub'], ['file', 'unlinkSync', 'gone.txt']]) {
+            let { env, fdsW } = await prepOdd(`wd_odd_stuck_${tag}`, ['CON'])
+            env.srv.setFault({ virtual: [virtualOf('CON')] })
+            let m = mockFs(method, `${fdsW.fdDwStorage}/${rel}`, 'EPERM')
+            let r = null
+            try {
+                r = await runRound(env, fdsW)
+            }
+            finally {
+                m.restore()
+            }
+            assert.ok(m.hit() >= 1, '替身須實際被呼叫')
+            assert.deepStrictEqual(r.logs.filter((v) => v.event === 'move-files-to-storage' && v.type === 'error').map((v) => [v.msg, v.code]), [['can not remove an item in fdDwStorage', 'EPERM']])
+            assert.ok(fs.existsSync(`${fdsW.fdDwStorage}/${rel}`), rel)
+            let d = digestFirst(fdsW.fdDwStorage)
+            assert.deepStrictEqual([d['a1.txt'], d['CON']], ['real-a1', 'prev-CON'].map((c) => md5(Buffer.from(c))))
+        }
     })
 
     it('規則R-PK-01: 全量模式, 伺服器不再列出保留裝置名或尾端點之前次檔案者, 預設funRemove使該項列failed而保留本機檔, 其他檔照常(每輪); 自給funRemove成功者照常刪除(Windows)', async function() {
