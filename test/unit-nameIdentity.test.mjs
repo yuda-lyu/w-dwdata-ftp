@@ -314,6 +314,36 @@ describe('nameIdentity', function() {
         })))
     })
 
+    //規格(R-WD-07): 暫名檔留在fdDwStorageTemp內(失敗時隨該夾於下輪下載前清空, 不留在他處), 檔名不取自原檔名(原檔名接近長度上限時加尾碼會超過上限)
+    it('WDwdataFtp(增量模式): 新下載檔改用本機既有檔名時, 中間之暫名檔位於fdDwStorageTemp內, 檔名為_rename-、行程代碼與8碼亂數而不取自原檔名(Windows)', async function() {
+        if (!isWin) {
+            this.skip()
+        }
+        let env = await start('incRenameMid', { files: [['Data.txt', 'v1']] })
+        let opt = { useExpandOnOldFiles: true }
+        await run(env, opt)
+        env.setFiles([['data.txt', 'v2']])
+        let fdTemp = path.resolve(env.fds.fdDwStorageTemp)
+        let ori = fs.renameSync
+        let moves = []
+        let m = mock.method(fs, 'renameSync', function(...args) {
+            moves.push(args.slice(0, 2).map((v) => path.resolve(String(v))))
+            return ori.apply(this, args)
+        })
+        mocks.push({ restore: () => m.mock.restore() })
+
+        let r2 = await run(env, opt)
+        assert.deepStrictEqual(sortRes(r2.res), resOf({ modify: ['Data.txt'] }))
+        let first = moves.find(([from]) => from === path.join(fdTemp, 'data.txt'))
+        assert.ok(first !== undefined, '須有以下載檔為來源之改名')
+        let fpMid = first[1]
+        assert.strictEqual(path.dirname(fpMid), fdTemp)
+        let s = /^_rename-(\d+)\.[0-9A-Za-z]{8}\.tmp$/.exec(path.basename(fpMid))
+        assert.ok(s !== null, '檔名格式不符')
+        assert.strictEqual(s[1], String(process.pid))
+        assert.deepStrictEqual(moves.filter(([from]) => from === fpMid), [[fpMid, path.join(fdTemp, 'Data.txt')]])
+    })
+
     //規格(R-WD-07): 第2段改名須取代既存之目標檔——伺服器同時列出長名檔與其8.3短名之檔, 而fdDwStorage內兩名皆指向同一長名檔時, 短名之下載檔須改用已被長名下載檔占用之名稱, 不取代則每輪皆取消
     //兩檔併為同一本機檔後取何者之內容屬8.3短名之既知限制(README), 不釘住, 只斷言為本輪下載之一
     it('WDwdataFtp(增量模式): 伺服器同時列出長名檔與其8.3短名之檔, 改用本機既有檔名之目標已有另一下載檔時仍改名成功, 該輪不取消(Windows; 測試所在磁碟未產生8.3短名時略過)', async function() {

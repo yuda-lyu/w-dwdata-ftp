@@ -10,7 +10,6 @@ import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import delay from 'wsemi/src/delay.mjs'
-import genID from 'wsemi/src/genID.mjs'
 import getErrorMessage from 'wsemi/src/getErrorMessage.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
@@ -27,6 +26,8 @@ import fsSyncFolder from 'wsemi/src/fsSyncFolder.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import fsTreeFolderWithHash from 'wsemi/src/fsTreeFolderWithHash.mjs'
 import fsGetFileBasicHash from 'wsemi/src/fsGetFileBasicHash.mjs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
+import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import foldFileName from 'wsemi/src/foldFileName.mjs'
 import WDwdataBuilder from 'w-dwdata-builder/src/WDwdataBuilder.mjs'
@@ -34,7 +35,6 @@ import { downloadFilesCore } from './downloadFiles.mjs'
 import readSt from './readSt.mjs'
 import readSrLog from './readSrLog.mjs'
 import readIsFile, { readKind } from './readIsFile.mjs'
-import toAbsPath from './toAbsPath.mjs'
 import chkFolderLink from './chkFolderLink.mjs'
 import chkFolderPlace from './chkFolderPlace.mjs'
 import chkServerName from './chkServerName.mjs'
@@ -50,7 +50,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  *
  * 預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、寫入、改名、刪除資料夾或檔案)失敗時拋出錯誤(本套件之固定訊息如'can not delete the result folder'，不帶路徑；系統錯誤碼如'EPERM'設於錯誤之code，事件物件之error事件與srLog.error之proc-*、move-files-to-storage紀錄於錯誤帶code時另有code欄，本輪結果failed之各項只有訊息)：
  * funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，讀不到該項目之狀態者視為失敗，不當成已刪除。
- * 建構時各資料夾之建立失敗不於當下回報，於該輪由上述檢查或讀取失敗現形(fdTaskCpActualSrc、fdTaskCpSrc屬w-data-scheduler)
+ * 建構時建立各工作資料夾(已為資料夾者不動；指向資料夾之連結照收，fdDwAttime與fdDwCurrent除外)，建不起來或該位置不是資料夾者reject固定訊息'invalid <鍵>: can not be created or used as a folder'(不帶路徑，系統錯誤碼設於code)，不下載；此前已建立之資料夾保留。建構之後才不可用者，於該輪由上述檢查或讀取失敗現形
  *
  * 預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為`fdResult/<id>`內之暫存檔，再改名取代`<id>`(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
  * 寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；`fdResult/<id>`為連結資料夾，或`<id>/<id>`位置為資料夾者，該項失敗
@@ -74,7 +74,7 @@ import genCallSrLog from './genCallSrLog.mjs'
  * @param {String} st.username 輸入帳號字串，使用預設下載函數時必給且須為非空字串，無效即於建立任一資料夾前reject；自給opt.funDownload時不檢測，只用於遮罩錯誤紀錄
  * @param {String} st.password 輸入密碼字串，使用預設下載函數時必給且須為非空字串，無效即於建立任一資料夾前reject；自給opt.funDownload時不檢測，只用於遮罩錯誤紀錄
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾，undefined與null視為未給；使用預設下載函數時其他非字串者於建立任一資料夾前reject固定訊息'invalid st.fdIni: must be a string'
- * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，詳見downloadFiles；使用預設下載函數時屬寫入目標，於建立任一資料夾前檢查，不合即reject固定訊息(不含路徑)：給了而無效(非原始字串、空字串、純空白、含NUL字元)為'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴)為opt.fdDwStorageTemp或其內者為'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'，為其餘7個工作資料夾之任一或其內者為'invalid st.fdDownloadTemp: must be outside of the working folders'，實際位置無從判定(懸空連結、無權限)者為'invalid st.fdDownloadTemp: must be a path whose real location can be read'；可包含工作資料夾(如為其共同之上層)。undefined與null視為未給(用w-ftp之預設'./_wftpDownloadTemp'，同受上述檢查)。自給opt.funDownload時不讀不檢查
+ * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，詳見downloadFiles；使用預設下載函數時屬寫入目標，於建立任一資料夾前檢查，不合即reject固定訊息(不含路徑)：給了而無效(非原始字串、空字串、純空白、含NUL字元)為'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'，於Windows路徑有一段不能建立者(同opt之資料夾鍵)為'invalid st.fdDownloadTemp: must not contain a …'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴)為opt.fdDwStorageTemp或其內者為'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'，為其餘7個工作資料夾之任一或其內者為'invalid st.fdDownloadTemp: must be outside of the working folders'，實際位置無從判定(懸空連結、無權限)者為'invalid st.fdDownloadTemp: must be a path whose real location can be read'；可包含工作資料夾(如為其共同之上層)。undefined與null視為未給(用w-ftp之預設'./_wftpDownloadTemp'，同受上述檢查)。自給opt.funDownload時不讀不檢查
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設；例外為影響刪除任務之timeToleranceRemove(見該鍵)與決定寫入、清空或刪除目標之8個資料夾鍵(fdTagRemove、fdDwStorageTemp、fdDwStorage、fdDwAttime、fdDwCurrent、fdResult、fdTaskCpActualSrc、fdTaskCpSrc)：給了而無效(非原始字串、空字串、純空白、含NUL字元、讀取拋錯)即reject固定訊息'invalid opt.<鍵>: must be a non-empty string'、'invalid opt.<鍵>: must be a non-blank string'(純空白)、'invalid opt.<鍵>: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid opt.<鍵>: must not contain a NUL character'(不含輸入值，不改用預設)，於Windows路徑有一段不能建立(含< > : " | ? *或控制字元、以點或空白結尾、為保留裝置名如con)者亦reject'invalid opt.<鍵>: must not contain a …'，opt本身給了而非一般物件或不可讀(已撤銷之Proxy)亦reject'invalid opt: must be a readable object'，皆先於建立任何資料夾與寫入、清空；undefined與null視為未給改用預設。8個工作資料夾(含未給而取預設者)另須依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)互不相同且互不包含，否則於建立任一資料夾前reject固定訊息'invalid working folders: they must not be the same or contain one another'，任一夾之實際位置無從判定(懸空連結、無權限)者reject固定訊息'invalid working folders: they must be paths whose real location can be read'(皆不含路徑)；fdDwAttime與fdDwCurrent本身不得為符號連結或junction，否則於建立任一資料夾前reject固定訊息'invalid <鍵>: must not be a symbolic link or junction'(判定對象為作業系統依該路徑實際到達之項目，路徑以分隔字元結尾者亦同)，其上層可為連結。8個工作資料夾與st.fdDownloadTemp之相對路徑(含預設值)於呼叫當下依工作目錄定案為絕對路徑，其後改變工作目錄不影響各階段，預設{}
  * @param {Boolean} [opt.useExpandOnOldFiles=false] 輸入來源檔案是否僅為增量檔案布林值，預設false
  * @param {String} [opt.fdTagRemove='./_tagRemove'] 輸入暫存標記為刪除數據資料夾字串，寫入目標(給了而無效即拒絕，見opt)，預設'./_tagRemove'
@@ -206,7 +206,7 @@ let WDwdataFtp = async(st, opt = {}) => {
     //8個資料夾鍵須全數讀取檢測完成, 才建立任一資料夾(其後之建夾、清空、寫入皆用檢測通過之值);
     //檢測後轉為呼叫當下之絕對路徑(R-WT-05), 其後各預設函數(由建構器於等待之後呼叫)只用該值, 不受工作目錄之改變影響
     let rdFd = (key, def) => {
-        return toAbsPath(rd.strictPath(key, def, { nonBlank: true, winName: true }))
+        return fsGetAbsPath(rd.strictPath(key, def, { nonBlank: true, winName: true }))
     }
 
     //fdTagRemove, 暫存標記為刪除數據資料夾(w-data-scheduler寫入與刪除標記檔)
@@ -248,8 +248,8 @@ let WDwdataFtp = async(st, opt = {}) => {
     //funRemove
     let funRemove = rd('funRemove', null, isfun, 'a function', 'the built-in function')
 
-    //funAfterStartCall
-    let funAfterStartCall = rd('funAfterStart', null, isfun, 'a function', 'null')
+    //funAfterStart, 原樣交w-dwdata-builder(其判斷有無並等待其完成)
+    let funAfterStart = rd('funAfterStart', null, isfun, 'a function', 'null')
 
     //funBeforeEndCall
     let funBeforeEndCall = rd('funBeforeEnd', null, isfun, 'a function', 'null')
@@ -315,12 +315,17 @@ let WDwdataFtp = async(st, opt = {}) => {
         secrets = getDiagSecrets(st)
     }
 
-    //建立資料夾, 須於上述全部資料夾鍵、timeToleranceRemove、資料夾之關係、st與連結皆檢測通過之後
-    for (let fd of [fdDwStorageTemp, fdDwStorage, fdDwAttime, fdDwCurrent, fdResult, fdTaskCpActualSrc, fdTaskCpSrc]) {
-        if (!fsIsFolder(fd)) {
-            fsCreateFolder(fd)
+    //建立資料夾(已為資料夾或指向資料夾之連結者不動), 須於上述全部資料夾鍵、timeToleranceRemove、資料夾之關係、st與連結皆檢測通過之後; 建不起來或不是資料夾者拋固定訊息(不帶路徑, 系統錯誤碼設於code; R-FSE-03), 格式同w-dwdata-builder
+    //其餘4個(fdDwAttime、fdDwCurrent、fdTaskCpActualSrc、fdTaskCpSrc)由w-dwdata-builder建立與檢查, 於此不重複
+    each({ fdDwStorageTemp, fdDwStorage, fdResult }, (fd, name) => {
+        if (fsIsFolder(fd, { followLink: true })) {
+            return
         }
-    }
+        let { error } = fsCreateFolder(fd)
+        if (error) {
+            chkFsResult({ error: { code: get(error, 'code') } }, `invalid ${name}: can not be created or used as a folder`) //必拋錯, 只取錯誤碼, 免帶出wsemi之說明字串(reason)
+        }
+    })
 
     //srLogInfo, srLogError, 本套件直接呼叫使用端紀錄函數(同步拋錯與reject皆接住, 見genCallSrLog); 偵測數據變更階段由w-data-scheduler呼叫
     let srLogInfo = genCallSrLog(srLog, 'info', useShowLog)
@@ -393,6 +398,9 @@ let WDwdataFtp = async(st, opt = {}) => {
     let getFpItemPrev = chkServerName.getFpItemPrev
     let getFpLocal = chkServerName.getFpLocal
 
+    //joinIn, 組資料夾內已知名稱(列舉所得、本套件所取之暫存檔名, 或已由上列三者核對者)之路徑, 寫法與上列三者同(R-SN-03)
+    let joinIn = chkServerName.joinIn
+
     //extIndex, 索引檔(hash檔)之副檔名, fdDwAttime與fdDwCurrent內各項為<主鍵值>.json(w-dwdata-builder之約定)
     let extIndex = '.json'
 
@@ -427,7 +435,7 @@ let WDwdataFtp = async(st, opt = {}) => {
             //經暫名分兩段改名: 兩名於不分大小寫之檔案系統為同一檔, wsemi之fsRenameFileSafe對同一檔拒收, 不能一次改到位; 兩段各有占用類錯誤之重試(防毒、同步軟體短暫占用剛下載之檔);
             //暫名不取自檔名(接近檔名長度上限時加尾碼會超過上限); 任一段失敗即以固定訊息取消本輪(不帶路徑), 留下之檔於下輪下載前隨fdDwStorageTemp清空;
             //第2段須帶overwrite: 目標名可能已是另一個下載檔, 如伺服器同時列出長名與其8.3短名之檔(LongFileName.txt與LONGFI~1.TXT), 而fdDwStorage內兩名皆指向同一長名檔時, 短名之下載檔須改用已被長名下載檔占用之名稱; 不帶則每輪皆於此取消
-            let fpMid = path.join(fdDwStorageTemp, `_rename-${genID()}.tmp`)
+            let fpMid = genTmpFilePath('tmp', { fd: fdDwStorageTemp, prefix: '_rename-' })
             let msg = `can not rename the downloaded file to the local name`
             chkFsResult(fsRenameFileSafe(v.path, fpMid), msg)
             chkFsResult(fsRenameFileSafe(fpMid, fp, { overwrite: true }), msg)
@@ -478,7 +486,7 @@ let WDwdataFtp = async(st, opt = {}) => {
         })
         for (let [name, hash] of kpTemp) {
             if (kpStorage.get(name) !== hash) {
-                chkFsResult(fsCopyFile(path.join(fdDwStorageTemp, name), path.join(fdDwStorage, name)), `can not copy a downloaded file to fdDwStorage`)
+                chkFsResult(fsCopyFile(joinIn(fdDwStorageTemp, name), joinIn(fdDwStorage, name)), `can not copy a downloaded file to fdDwStorage`)
             }
         }
 
@@ -682,12 +690,12 @@ let WDwdataFtp = async(st, opt = {}) => {
     //列舉名稱不同而為同一檔者(不分大小寫之檔案系統上列舉名稱與name大小寫不同、短檔名別名)不移除: 以檔案系統之識別(dev、ino)認定, 檔案系統不提供ino者改以不分大小寫之名稱認定
     let removeOthers = (fd, name) => {
         try {
-            let stKeep = fs.lstatSync(path.join(fd, name), { bigint: true })
+            let stKeep = fs.lstatSync(joinIn(fd, name), { bigint: true })
             for (let entry of fs.readdirSync(fd)) {
                 if (entry === name) {
                     continue
                 }
-                let fp = path.join(fd, entry)
+                let fp = joinIn(fd, entry)
                 let st = fs.lstatSync(fp, { bigint: true })
                 let isSame = stKeep.ino ? (st.ino === stKeep.ino && st.dev === stKeep.dev) : foldFileName(entry) === foldFileName(name)
                 if (isSame) {
@@ -724,10 +732,10 @@ let WDwdataFtp = async(st, opt = {}) => {
         }
 
         //暫存檔名不取自id(id接近檔名長度上限時加尾碼會超過上限)
-        let fpTemp = path.join(fd, `_result-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`)
+        let fpTemp = joinIn(fd, `_result-${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.tmp`)
         try {
             chkFsResult(fsCopyFile(fpStorage, fpTemp), `can not copy the downloaded file to the result folder`)
-            await renameReplace(fpTemp, path.join(fd, id))
+            await renameReplace(fpTemp, joinIn(fd, id))
         }
         catch (err) {
             fsDeleteFile(fpTemp) //清除暫存檔, 清除失敗不取代原錯誤(下輪寫入成功時一併移除)
@@ -896,16 +904,6 @@ let WDwdataFtp = async(st, opt = {}) => {
             let code = get(err, 'code') //chkFsResult之固定訊息不含系統錯誤碼, 碼在code
             srLogError({ event: 'move-files-to-storage', msg: maskDiagText(getErrorMessage(err), secrets), ...(isestr(code) ? { code } : {}) })
         }
-
-    }
-
-    let funAfterStart = async() => {
-
-        if (isfun(funAfterStartCall)) {
-            await funAfterStartCall() //回傳Promise或thenable者等待其完成
-        }
-
-        //無funAfterStartNec
 
     }
 

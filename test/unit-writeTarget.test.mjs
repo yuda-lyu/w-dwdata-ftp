@@ -200,7 +200,7 @@ describe('writeTarget', function() {
     //名稱不能建立者(判定同wsemi之建立資料夾函數, 只於Windows)於入口拒絕, 先於建立任何資料夾(R-WT-01)
     let descName = 'must not contain a name that is reserved on Windows or ends with a dot or space'
     let descChar = 'must not contain a name with control characters or <>:"|?*'
-    for (let [title, bad, desc] of [
+    let badNames = [
         ['結尾為點', './dwStorage.', descName],
         ['結尾為空白', ' dw storage ', descName],
         ['為保留裝置名', 'nul', descName],
@@ -208,7 +208,8 @@ describe('writeTarget', function() {
         ['含不允許之字元', './a<b', descChar],
         ['含冒號', './a:b', descChar],
         ['之上層含不允許之字元', './a?b/c', 'must not contain a parent folder name with control characters or <>:"|?*'],
-    ]) {
+    ]
+    for (let [title, bad, desc] of badNames) {
         it(`WDwdataFtp: 八個資料夾之名稱${title}者即拒絕(固定訊息), 不建立任何資料夾(Windows)`, async function() {
             if (process.platform !== 'win32') {
                 this.skip() //其他平台為合法名稱
@@ -232,7 +233,54 @@ describe('writeTarget', function() {
                 await env.clean()
             }
         })
+
+        //st.fdDownloadTemp與downloadFiles之第2參數同為寫入目標, 比照8個資料夾鍵; 以不通之port證明先於連線拒絕(連線失敗之訊息不同)
+        it(`st.fdDownloadTemp(downloadFiles、WDwdataFtp)與downloadFiles之第2參數之名稱${title}者即拒絕(固定訊息), 先於清空、建立資料夾與連線(Windows)`, async function() {
+            if (process.platform !== 'win32') {
+                this.skip() //其他平台為合法名稱
+            }
+            let env = await setup(`${root}/badName2`, { files: [['a.txt', 'x']] })
+            try {
+                fs.writeFileSync(`${env.fds.fdDwStorageTemp}/sentinel.txt`, 'keep', 'utf8') //未拒絕則會被起手清空
+                let st = { ...env.st, port: 1 }
+                let snap = treeOf(env.fdSbx)
+                let optNx = {}
+                for (let k of keysFd) {
+                    optNx[k] = `./nx/${k}`
+                }
+                let msgs = []
+                for (let fun of [
+                    () => downloadFiles({ ...st, fdDownloadTemp: bad }, env.fds.fdDwStorageTemp, { retry: 0, retryInterval: 10 }),
+                    () => run({ ...env, st: { ...st, fdDownloadTemp: bad } }, optNx),
+                    () => downloadFiles(st, bad, { retry: 0, retryInterval: 10 }),
+                ]) {
+                    await fun()
+                        .then(() => msgs.push('resolved'))
+                        .catch((err) => msgs.push(getMsg(err)))
+                }
+                assert.strict.deepEqual(msgs, [`invalid st.fdDownloadTemp: ${desc}`, `invalid st.fdDownloadTemp: ${desc}`, `invalid fdDwStorageTemp: ${desc}`])
+                assert.strict.deepEqual([treeOf(env.fdSbx), fs.readdirSync(dirCwd)], [snap, []])
+            }
+            finally {
+                await env.clean()
+            }
+        })
     }
+
+    it('st.fdDownloadTemp與downloadFiles之第2參數以\\\\?\\前綴寫出者照收, 照常下載(Windows)', async function() {
+        if (process.platform !== 'win32') {
+            this.skip() //此寫法僅Windows有
+        }
+        let env = await setup(`${root}/rawName`, { files: [['a.txt', 'x']] })
+        let fdRaw = `\\\\?\\${path.resolve(env.fdSbx)}\\raw`
+        try {
+            let r = await downloadFiles({ ...env.st, fdDownloadTemp: `${fdRaw}\\wt` }, `${fdRaw}\\dt`, { retry: 0, retryInterval: 10 })
+            assert.strict.deepEqual([r.files.map((v) => v.name), r.failed, readFiles(`${env.fdSbx}/raw/dt`)], [['a.txt'], [], [['a.txt', 'x']]])
+        }
+        finally {
+            await env.clean()
+        }
+    })
 
     it('WDwdataFtp: 資料夾鍵為null或undefined視為未給而用預設夾(其餘有效時照常運作, 預設夾落於cwd)', async function() {
         let env = await setup(`${root}/dflt`, { files: [['a.txt', 'x']] })

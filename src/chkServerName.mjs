@@ -46,12 +46,19 @@ let isNewName = (name) => {
 }
 
 
+//joinIn, 組資料夾fd(絕對路徑)內單一名稱name之路徑, 本套件組此類路徑之單一寫法(R-SN-03): Windows以外之fd含'..'者以其原寫法接上名稱, 不以path.resolve、path.join組:
+//'..'之前為目錄連結者, 系統由連結所指處往上, 先依字面消去會指到另一個資料夾; 其餘以path.resolve
+let joinIn = (fd, name, pm = path) => {
+    if (pm.sep === '/' && fd.split('/').includes('..')) {
+        return `${fd}/${name}`
+    }
+    return pm.resolve(fd, name)
+}
+
+
 //splitNames, 分類伺服器回報之檔名, 供下載前判定: items為可下載者{ name, fp }(fp為核對通過之本機絕對路徑, 下載與清除殘檔即使用此值),
 //  invalid為無法原樣存於fd內之名稱, clash為Windows上僅大小寫不同而落在同一本機檔之各名稱(全部不下載, 完全相同之重複列舉不算); 各陣列保留原順序
 let splitNames = (fd, names, platform = process.platform, pm = path) => {
-
-    //fdBase
-    let fdBase = pm.resolve(fd)
 
     //items, invalid
     let items = []
@@ -61,8 +68,8 @@ let splitNames = (fd, names, platform = process.platform, pm = path) => {
             invalid.push(name)
             continue
         }
-        let fp = pm.resolve(fdBase, name)
-        if (!isStrictInside(fdBase, fp, pm)) { //落點須在fd之內(名稱檢查之外再核對解析結果)
+        let fp = getFpInside(fd, name, pm)
+        if (fp === null) { //落點須在fd之內(名稱檢查之外再核對組出之路徑)
             invalid.push(name)
             continue
         }
@@ -117,11 +124,10 @@ let isLocalName = (name, platform = process.platform) => {
 }
 
 
-//getFpInside, 組資料夾fd內之路徑, 嚴格位於fd內(isStrictInside)者回絕對路徑, 否則null
+//getFpInside, 組資料夾fd內之路徑(joinIn), 嚴格位於fd內(isStrictInside)者回該路徑, 否則null
 let getFpInside = (fd, fn, pm) => {
-    let fdBase = pm.resolve(fd)
-    let fp = pm.resolve(fdBase, fn)
-    return isStrictInside(fdBase, fp, pm) ? fp : null
+    let fp = joinIn(fd, fn, pm)
+    return isStrictInside(fd, fp, pm) ? fp : null
 }
 
 
@@ -153,6 +159,7 @@ let chkServerName = {
     msgIndex,
     isNameFit,
     isStrictInside,
+    joinIn,
     splitNames,
     namesKeep,
     isCreatable,

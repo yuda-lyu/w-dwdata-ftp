@@ -2,6 +2,7 @@ import fs from 'fs'
 import path from 'path'
 import assert from 'assert/strict'
 import w from 'wsemi'
+import getOptReader from 'wsemi/src/getOptReader.mjs'
 import downloadFiles from '../src/downloadFiles.mjs'
 import WDwdataFtp from '../src/WDwdataFtp.mjs'
 import { md5Str, setup, run, resOf, failedOf, readFiles } from './lib/wdEnv.mjs'
@@ -116,6 +117,21 @@ describe('roundResult', function() {
         })
         seq.push('end')
         assert.deepEqual(seq, ['funAfterStart', 'funDownload', 'funBeforeEnd', 'end'])
+    })
+
+    //funAfterStart、funBeforeEnd給了而非函數者視為未給(規則R-DL-09): debug時各警告一次, 本輪照常
+    it('funAfterStart與funBeforeEnd不是函數時視為未給, opt.debug為true時各警告一次(固定詞彙), 本輪照常', async function() {
+        await mkEnv()
+        let warns = []
+        getOptReader.resetWarned()
+        try {
+            let r = await run(env, { funAfterStart: 'bad-value', funBeforeEnd: 1, debug: true, funLog: (msg) => warns.push(msg) })
+            assert.deepEqual([r.res, r.evs], [resOf({ add: ['a.txt'] }), []])
+        }
+        finally {
+            getOptReader.resetWarned()
+        }
+        assert.deepEqual(warns, ['funAfterStart', 'funBeforeEnd'].map((k) => `[w-dwdata-ftp WDwdataFtp] invalid opt.${k}: must be a function, using default null`))
     })
 
     //任務紀錄夾與進行中之另一輪重疊者, 由w-data-scheduler取消: 不呼叫任何使用端函數(含funBeforeEnd), 仍發出end事件, 先到者不受影響

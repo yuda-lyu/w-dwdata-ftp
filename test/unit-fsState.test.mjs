@@ -58,6 +58,22 @@ describe('fsState', function() {
         return m
     }
 
+    //mockIsFolder, 令wsemi之fsIsFolder(followLink)對路徑fp之第1次取狀態(fs.statSync)拋出代碼code之錯誤, 其餘(含資料夾關係之檢查所取者)照常
+    let mockIsFolder = (fp, code) => {
+        let ori = fs.statSync
+        let hit = 0
+        let m = mock.method(fs, 'statSync', function(...args) {
+            if (hit === 0 && typeof args[0] === 'string' && path.resolve(args[0]) === path.resolve(fp) && new Error().stack.includes('fsIsFolder')) {
+                hit++
+                throw Object.assign(new Error(`${code}: mock failure, statSync '${args[0]}'`), { code })
+            }
+            return ori.apply(this, args)
+        })
+        let r = { restore: () => m.mock.restore(), hit: () => hit }
+        mocks.push(r)
+        return r
+    }
+
     //snap, 不得變動之既有資料: 儲存區、結果、hash數據
     let snap = (env) => {
         return {
@@ -441,10 +457,10 @@ describe('fsState', function() {
             let before = snap(env)
             let keys = ['fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
             for (let key of keys) {
-                let m = mockNth(env.fds[key], code)
 
                 //fdDwAttime、fdDwCurrent於建立資料夾之前先判定是否為連結, 讀不到其種類者即拒絕(R-WT-06)
                 if (key === 'fdDwAttime' || key === 'fdDwCurrent') {
+                    let m = mockNth(env.fds[key], code)
                     await assert.rejects(run(env), { message: `invalid ${key}: can not be created or used as a folder`, code })
                     assert.equal(m.hit(), 1, `替身須實際被呼叫(${key})`)
                     assert.deepEqual(snap(env), before, key)
@@ -452,6 +468,8 @@ describe('fsState', function() {
                     continue
                 }
 
+                //其餘於建構期以跟進連結之狀態(stat)判定是否已為資料夾, 讀不到者再經建立函數確認(R-FSE-03)
+                let m = mockIsFolder(env.fds[key], code)
                 let r = await run(env)
                 assert.equal(m.hit(), 1, `替身須實際被呼叫(${key})`)
                 assert.deepEqual(r.res, resOf({ msgCancel: 'no difference', same: 2 }), key)

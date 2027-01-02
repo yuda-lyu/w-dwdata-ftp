@@ -119,6 +119,42 @@ describe('serverName', function() {
         assert.deepStrictEqual(r2.items, [{ name: 'a', fp: path.resolve('./rel/dir', 'a') }])
     })
 
+    it('規則R-SN-03: 資料夾之路徑含「..」時, Windows以外以原寫法接上名稱而不以字面消去「..」; Windows與不含「..」者為解析後之路徑', function() {
+        let { joinIn, getFpItem, getFpItemPrev, getFpLocal } = chkServerName
+        let fns = {
+            joinIn: (fd, platform, pm) => joinIn(fd, 'a.txt', pm),
+            splitNames: (fd, platform, pm) => splitNames(fd, ['a.txt'], platform, pm).items[0].fp,
+            getFpItem: (fd, platform, pm) => getFpItem(fd, 'a', '.txt', pm),
+            getFpItemPrev: (fd, platform, pm) => getFpItemPrev(fd, 'a.txt', platform, pm),
+            getFpLocal: (fd, platform, pm) => getFpLocal(fd, 'a.txt', platform, pm),
+        }
+        for (let [fd, platform, exp] of [
+            ['/w/lk/../out', 'linux', '/w/lk/../out/a.txt'],
+            ['/w/lk/..', 'linux', '/w/lk/../a.txt'],
+            ['/w/lk/../out/', 'darwin', '/w/lk/../out//a.txt'],
+            ['/w/..out', 'linux', '/w/..out/a.txt'], //名稱以..起首者不是..段
+            ['/w/out/', 'linux', '/w/out/a.txt'],
+            ['/w/./out', 'linux', '/w/out/a.txt'],
+            ['C:\\w\\lk\\..\\out', 'win32', 'C:\\w\\out\\a.txt'],
+            ['C:/w/lk/../out', 'win32', 'C:\\w\\out\\a.txt'],
+        ]) {
+            for (let [name, f] of Object.entries(fns)) {
+                assert.strictEqual(f(fd, platform, platform === 'win32' ? path.win32 : path.posix), exp, `${name} ${platform} ${fd}`)
+            }
+        }
+    })
+
+    it('規則R-SN-03: 資料夾之路徑含「..」時名稱檢查不減弱, 能跳出資料夾之名稱照拒(Windows以外)', function() {
+        let { getFpItem, getFpItemPrev, getFpLocal } = chkServerName
+        let fd = '/w/lk/../out'
+        let bads = ['', '.', '..', '/', 'a/b', '../x', '../../x', '/abs', 'a/', 'a\u{0000}b', '..\\x', 'a\\b', 'C:\\x', '\\\\host\\share\\x', 'C:x', 'a.', 'a ', 'nul.txt', 'tab\t.txt']
+        let r = splitNames(fd, [...bads, 'ok'], 'linux', path.posix)
+        assert.deepStrictEqual(r, { items: [{ name: 'ok', fp: '/w/lk/../out/ok' }], invalid: bads, clash: [] })
+        for (let name of bads.slice(0, 10)) {
+            assert.deepStrictEqual([getFpItem(fd, name, '', path.posix), getFpItemPrev(fd, name, 'linux', path.posix), getFpLocal(fd, name, 'linux', path.posix)], [null, null, null], JSON.stringify(name))
+        }
+    })
+
     it('splitNames: 落點層擋下名稱層放行但解析到資料夾外者', function() {
         //名稱層已拒全部能跳出資料夾之寫法, 故以改寫解析結果之路徑模組驗落點層: 解析為上層、他磁碟、資料夾本身
         let away = { up: 'C:\\a', drive: 'D:\\y', self: 'C:\\a\\out' }

@@ -61,3 +61,11 @@
 | 2027-01-01 | 處置 | 承接 2026-12-02 wsemi(`getOptReader` 缺嚴格版之整數讀取) | #55 wsemi 已提供 `rd.strictInt`,`timeToleranceRemove` 已改用;以 12,102 種輸入與改前比對,收受、轉值、訊息 0 處不同 | `src/WDwdataFtp.mjs`;R-WT-04 |
 | 2027-01-01 | 處置 | 承接 #52 | #56 **處置(2027-01-01)**:前者由主控併入既有之共用函數提案,待裁定;後者於 `wsemi` 下一輪評估以 `fsGetEntryKind` 之選項提供.定案前各套件維持內部檔,內容一致 | 主控裁定 |
 | 2027-01-01 | 處置 | 承接 #53、#54 | #57 採納,低,排入本套件下一次更新 | 主控裁定 |
+| 2027-01-02 | 處置 | 承接 #53、#57 | #58 已做:組路徑只有 `joinIn` 一種寫法,Windows 以外之資料夾含 `..` 者以原寫法接名稱再判落點。以 Linux 實跑重現:改前 `downloadFiles` 之檔落到另一處、覆寫該處同名檔而回傳空清單。名稱檢查新舊逐一對拍,Windows 全同,兩平台收拒 0 處不同 | R-SN-03、R-WT-07;`test/unit-upLink.test.mjs`、`test/unit-serverName.test.mjs` |
+| 2027-01-02 | 處置 | 承接 #54、#57 | #59 已做:`st.fdDownloadTemp` 與 `downloadFiles` 第 2 參數一併帶 `winName`,先於連線與建夾拒絕 | R-WT-01;`test/unit-writeTarget.test.mjs` |
+| 2027-01-02 | 處置 | 承接 #52、#56 | #60 已做:`src/toAbsPath.mjs` 刪除而改用 wsemi `fsGetAbsPath`;`src/chkFolderLink.mjs` 改用 `fsGetEntryKind` 之 `useSelfPath`。兩平台逐值對拍,位置與判定 0 處不同 | R-WT-05、R-WT-06 |
+| 2027-01-02 | 自有套件 | w-ftp | #61 中。對下載目標(`fpLocal`)與 `opt.fdDownloadTemp` 以 `path.resolve` 定案,先依字面消去 `..`:Windows 以外之「連結/../x」所寫之位置與系統依原路徑解析者不同,直接使用 `w-ftp` 者會寫到另一個資料夾(覆寫同名檔)而回報成功。建議比照 wsemi `fsGetAbsPath`(相對路徑只接上工作目錄,不消去 `..`);改正後本庫可移除 `src/toRealUp.mjs` | w-ftp 1.0.125 之 `src/CoreSFTP.mjs`、`src/CoreFTP.mjs`、`src/downloadViaTemp.mjs`;Linux 實跑 |
+| 2027-01-02 | 自有套件 | wsemi | #62 低。「路徑自起首至最後一個 `..` 為止換成實際位置,其後照寫法接上」為 `fsGetEntryKind` 之 `useSelfPath` 內部已有之處理,沒有公開函數;本庫為配合 #61 自寫 `src/toRealUp.mjs`。若 #61 採納則不需要 | `src/toRealUp.mjs` |
+| 2027-01-02 | 自有套件 | wsemi 之 `fsCopyFileSafe` | #63 低。本庫 `writeResult`(先寫暫存檔再改名取代)改用它時有兩類結果不同,故未改:目標為指向檔案之符號連結者,本庫以新檔取代該連結而 `fsCopyFileSafe` 回 `EINVAL`;目標為唯讀之硬連結者,其他名稱之唯讀屬性不同。請裁定本庫應否改為不取代連結(為行為改變) | `src/WDwdataFtp.mjs` 之 `writeResult`、`renameReplace`;Linux 96 格 28 格不同,Windows 96 格 4 格不同 |
+| 2027-01-02 | 處置 | 承接 #61、#62 | #64 採納 #61:`w-ftp` 之本機路徑改為不以字面消去 `..`,排入該套件下一輪;發布後本庫移除 `src/toRealUp.mjs`(R-WT-07)。#62 因此不需要 | 主控裁定 |
+| 2027-01-02 | 處置 | 承接 #63 | #65 不採納:`writeResult` 維持先寫暫存檔再改名取代。目標位置為符號連結者以新檔取代該連結為現行且較寬容之行為,改用 `fsCopyFileSafe` 會使該項失敗而無好處 | 主控裁定 |

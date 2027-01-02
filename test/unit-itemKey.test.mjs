@@ -428,6 +428,7 @@ describe('itemKey', function() {
     it('規則R-PK-01: getFpItem、getFpItemPrev與getFpLocal回傳核對通過之資料夾內絕對路徑(副檔名接於名稱後, 檢查對象為主鍵值本身), 主鍵值先字串化, 不合者回null', function() {
         let { getFpItem, getFpItemPrev, getFpLocal } = chkServerName
         assert.deepStrictEqual(getFpLocal('/a/r', 'a\\b', 'linux', path.posix), '/a/r/a\\b')
+        assert.deepStrictEqual(getFpLocal('/a/r', '..\\x', 'linux', path.posix), '/a/r/..\\x') //反斜線於此為檔名字元, 落點亦須以同一路徑模組判定
         assert.deepStrictEqual(getFpLocal('/a/r', '..', 'linux', path.posix), null)
         assert.deepStrictEqual(getFpLocal('C:\\a\\r', '..\\x', 'win32', path.win32), null)
         assert.deepStrictEqual(getFpLocal('C:\\a\\r', 5, 'win32', path.win32), 'C:\\a\\r\\5')

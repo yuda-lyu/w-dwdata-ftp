@@ -1,4 +1,3 @@
-import get from 'lodash-es/get.js'
 import fsGetEntryKind from 'wsemi/src/fsGetEntryKind.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 
@@ -8,13 +7,9 @@ let msgState = `can not read the state of a file`
 
 
 //readKind, 路徑fp目前之種類(不跟進連結), 回傳{ success: 種類 }或{ error }, 種類為'none'(不存在)、'file'、'folder'、'link'、'other'; 讀不到狀態(無權限、被占用等)為{ error }, 不歸入任何種類;
-//例外: 名稱或路徑超過檔案系統上限(ENAMETOOLONG)為'none': 這樣的檔不可能存在於本機, 重試亦不會改變; 名稱來自伺服器清單, 當成讀不到會使一個名稱擋住每一輪之其餘檔案
+//例外: 名稱或路徑超過檔案系統上限者為'none'(tooLongAsNone): 這樣的檔不可能存在於本機, 重試亦不會改變; 名稱來自伺服器清單, 當成讀不到會使一個名稱擋住每一輪之其餘檔案
 let readKind = (fp) => {
-    let r = fsGetEntryKind(fp)
-    if (get(r, 'error.code') === 'ENAMETOOLONG') {
-        return { success: 'none' }
-    }
-    return r
+    return fsGetEntryKind(fp, { tooLongAsNone: true })
 }
 
 

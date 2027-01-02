@@ -15,24 +15,25 @@
 | `WDwdataFtp` 八個工作資料夾互不重疊,`st.fdDownloadTemp` 亦不得在其內;建立任何資料夾前即拒 | R-WD-09 | 已做(晚於 1.1.86;固定訊息與同類下載建構套件逐字相同);`fdDwAttime`、`fdDwCurrent` 本身為連結者亦於建夾之前以固定訊息拒絕(R-WT-06,`src/chkFolderLink.mjs`,晚於 1.1.96) | `test/unit-folderOverlap.test.mjs` |
 | `timeFile`、`timeRound` | R-DL-08 | 已做(預設 100000ms、0);重試與重新連線前之等待不越過整輪時限,到期即不再重試(晚於 1.1.93);時限自列舉(`ls`)回來當下起算,重新連線成功後亦先判到期(晚於 1.1.94) | 同上、`test/unit-timeRound.test.mjs` |
 | opt 檢測與 `debug` 警告 | R-DL-09 | 已做;一律經 wsemi `getOptReader`(1.9.82 起公開;原 `src/_optReader.mjs` 已刪;`funLog` 第 2 引數之 `fn` 為整個 tag);`downloadFiles` 之整數類 4 鍵經 `rd.int`(2026-12-01,第 789 項,已發布 1.1.62);`WDwdataFtp` 之 `timeToleranceRemove` 為 K3 例外、給了而無效即拒(R-WT-04;2026-12-02,第 795 項,1.1.86 已含);opt 須為一般物件、只讀自有屬性、讀取拋錯於 `debug` 時警告 `unreadable`(wsemi 1.9.91 之行為,README〈Breaking changes〉);`WDwdataFtp` 拒非一般物件之 opt(因讀嚴格鍵,R-WT-01) | 同上、`test/unit-optReader.test.mjs`、`test/unit-writeTarget.test.mjs` |
-| 寫入目標之路徑與刪除任務之防抖時長(`timeToleranceRemove`)給了而無效即拒(K3 例外)、全部檢測後才建夾、檢查之值即使用之值、相對路徑於呼叫當下定案 | R-WT-01~05 | 已做(1.1.86 已含;純空白亦拒者晚於 1.1.87):`WDwdataFtp` 8 個資料夾鍵(`rdFd`:`rd.strictPath`,拒空字串、純空白、含 NUL,於 Windows 另拒不能建立之名稱〔晚於 1.1.96〕)、`st.fdDownloadTemp`(`src/readDownloadTemp.mjs`,內部模組;`WDwdataFtp` 僅於預設 `funDownload` 時)、`downloadFiles` 第 2 參數;只讀之 `st.fdIni` 維持;分類表見帳本第 9 節;各路徑檢測後轉為絕對路徑,呼叫後改變工作目錄不影響進行中之輪(`src/toAbsPath.mjs`,晚於 1.1.96,README〈Breaking changes〉) | `test/unit-writeTarget.test.mjs`、`test/unit-cwd.test.mjs`、`test/unit-paths.test.mjs` |
+| 寫入目標之路徑與刪除任務之防抖時長(`timeToleranceRemove`)給了而無效即拒(K3 例外)、全部檢測後才建夾、檢查之值即使用之值、相對路徑於呼叫當下定案 | R-WT-01~05 | 已做(1.1.86 已含;純空白亦拒者晚於 1.1.87):`WDwdataFtp` 8 個資料夾鍵(`rdFd`:`rd.strictPath`,拒空字串、純空白、含 NUL)、`st.fdDownloadTemp`(`src/readDownloadTemp.mjs`,內部模組;`WDwdataFtp` 僅於預設 `funDownload` 時)、`downloadFiles` 第 2 參數;於 Windows 皆另拒不能建立之名稱(8 鍵晚於 1.1.96,後兩者晚於 1.1.97,README〈Breaking changes〉);只讀之 `st.fdIni` 維持;分類表見帳本第 9 節;各路徑檢測後轉為絕對路徑,呼叫後改變工作目錄不影響進行中之輪(wsemi `fsGetAbsPath`,晚於 1.1.96,README〈Breaking changes〉) | `test/unit-writeTarget.test.mjs`、`test/unit-cwd.test.mjs`、`test/unit-paths.test.mjs` |
 | `onTrace` 觀察回調 | R-DL-10 | 已做(`ls`、`attempt`、`done`、`fail`、`retry`、`reconnect`、`giveup`、`expired`) | 同上 |
 | 外來文字遮罩 | R-DL-11、R-WD-05 | 已做;w-ftp 1.0.111 起真後端之伺服器回覆文字只在 reject 之 `errOrigin`,各輸出站點之遮罩以替身後端與替身 `fs` 驗(含 `move-files-to-storage`);`quit` 結果固定為 `'ok'`,不含伺服器回覆(w-ftp 1.0.113 起;晚於 1.1.80) | 同上、`test/lib/stubWftp.mjs` |
 | `st.fdIni` 為空字串視為目前資料夾;子資料夾之列舉、重新連線驗證與下載 | R-DL-01 | 已做(2026-12-18,1.1.86 已含) | `test/unit-downloadFail.test.mjs` |
 | `WDwdataFtp` 全量模式沿用失敗檔之前次版本 | R-WD-01 | 已做 | 同上 |
 | `WDwdataFtp` 只搬入已處理成功者 | R-WD-02~04 | 已做(成功以本輪結果 `success` 判定,id 一律轉字串比對,有限數字之主鍵亦然〔晚於 1.1.93〕,任務狀態更新失敗之項不搬入、下輪重試;取消之輪不搬移;至少一次語意;單項失敗不中止本輪,其餘項照常處理並搬入) | 同上 |
 | opt 轉交與自身檢測 | R-WD-05 | 已做;轉交之五鍵讀取拋錯者於 `debug` 時警告一次(晚於 1.1.93) | 同上、`test/unit-optForward.test.mjs` |
+| Windows 以外之資料夾路徑含「連結/../x」者,清空、下載、列舉、處理皆在系統實際所到之資料夾 | R-SN-03、R-WT-05~07 | 已做(晚於 1.1.97,README〈Breaking changes〉):組路徑只有 `chkServerName.mjs` 之 `joinIn` 一種寫法;交 `w-ftp` 之兩個資料夾先經 `src/toRealUp.mjs` 換成實際位置 | `test/unit-upLink.test.mjs`、`test/unit-paths.test.mjs`、`test/unit-serverName.test.mjs` |
 | 使用端 `funBeforeEnd` 收到本輪結果 `{ success, failed, msgCancel, compare }` | R-WD-06 | 已做(搬移後呼叫;取消之輪亦呼叫,與進行中之輪使用相同任務紀錄夾而取消者與 `fdDwCurrent` 更新失敗者除外);`funAfterStart`、`funBeforeEnd` 回傳之 thenable 一律等待(晚於 1.1.93) | 同上、`test/unit-roundResult.test.mjs` |
 | wsemi 列舉函數第 2 參數(`{ levelLimit: 1 }`,僅第 1 層);子資料夾不成為下載成果或主鍵 | R-WS-01~03 | 已做:`src` 5 處各有層數語意測試;比對基準濾除子資料夾(晚於 1.1.93,README〈Breaking changes〉) | 同上(4 案)、`unit-serverNameDownload`、`unit-roundResult` |
 | 伺服器回報之名稱用於本機路徑前檢查(不合者不下載、列入 `failed` 且不回顯;全量模式沿用同名前次檔案) | R-SN-01~05 | 已做(2026-11-29,排程第 718 項,已發布 1.1.50);判準依 w-ftp 1.0.82 之 `syncToLocal`,反斜線於各平台皆拒;要新建之名稱於各平台皆採 Windows 之規則(晚於 1.1.94,README〈Breaking changes〉);非 Windows 之期望值以 Linux 容器跑過(2026-12-31) | `test/unit-serverName.test.mjs`、`test/unit-serverNameDownload.test.mjs`(假伺服器 `virtual` 項目) |
 | 一次列舉之重複名稱只下載一次 | R-DL-13 | 已做(2026-11-29,排程第 720 項,1.1.86 已含) | `test/unit-nameIdentity.test.mjs` |
 | 名稱 `__proto__` 納入比對與搬移判定 | R-WD-03 | 已做(同上,1.1.86 已含) | 同上 |
 | 跨輪僅改大小寫之本機同檔認定(增量沿用本機名、全量失敗情境) | R-WD-07、R-WD-08 | 已做(同上,1.1.86 已含);增量模式改用本機既有檔名之改名於占用類錯誤重試(晚於 1.1.87),目標名已是另一下載檔時(長名與其 8.3 短名並列)取代之;本輪清單內僅大小寫不同之兩個 id 只處理較前者,較後者每輪列 `failed`(由 `w-dwdata-builder` 判定,晚於 1.1.95);R-WD-08 之刪除未處理成功情形有限制(見規則) | 同上(Windows 專屬案於他平台 skip) |
-| 預設函數與搬移階段檢查 `wsemi` 檔案函數之 `{ error }` | R-FSE-01~03 | 已做(2026-11-29,排程第 724 項,1.1.86 已含);晚於 1.1.90 者:寫 hash 檔改用 `fsWriteText` 並檢查,以 `fs` 直接操作之 3 處固定訊息帶系統錯誤碼(經 `chkFsResult`,只收 wsemi 所列之系統錯誤碼,晚於 1.1.96),事件與紀錄之 `code` 欄見 R-FSE-02;建構期建夾不檢查(R-FSE-03) | `test/unit-fsError.test.mjs` |
+| 預設函數與搬移階段檢查 `wsemi` 檔案函數之 `{ error }` | R-FSE-01~03 | 已做(2026-11-29,排程第 724 項,1.1.86 已含);晚於 1.1.90 者:寫 hash 檔改用 `fsWriteText` 並檢查,以 `fs` 直接操作之 3 處固定訊息帶系統錯誤碼(經 `chkFsResult`,只收 wsemi 所列之系統錯誤碼,晚於 1.1.96),事件與紀錄之 `code` 欄見 R-FSE-02;建構期 `fdDwStorageTemp`、`fdDwStorage`、`fdResult` 建不起來或不是資料夾者於呼叫當下拒絕,訊息同 `w-dwdata-builder`(R-FSE-03,晚於 1.1.97,README〈Breaking changes〉) | `test/unit-fsError.test.mjs`、`test/unit-prepFolder.test.mjs` |
 | 讀不到檔案狀態(無權限、被占用等)不當成不存在 | R-FSE-06 | 已做(晚於 1.1.90,README〈Breaking changes〉):認定本機既有檔名、沿用、還原、補回(`WDwdataFtp` 5 處)與失敗檔殘檔之確認(`downloadFiles` 1 處)皆經 `src/readIsFile.mjs`;名稱或路徑超過檔案系統上限者視為不存在;索引檔名過長者只有該檔失敗(R-SN-06);預設 `funRemove` 之目標種類經同檔之 `readKind`;`fsIsFolder` 3 處刻意不改(讀不到時不動資料) | `test/unit-fsState.test.mjs` |
 | 刪除與清空失敗(刪不掉或讀不到狀態)者即失敗 | R-FSE-06 | 已做:以 wsemi 刪除類函數之回傳為準並檢查(自寫之再確認已移除,晚於 1.1.96),`WDwdataFtp` 7 處、`downloadFiles` 2 處;不看回傳者 2 處(殘檔另行確認、失敗路徑之暫存檔),見帳本站點表 | `test/unit-fsState.test.mjs` |
 | 預設 `funAdd`／`funModify` 先寫新結果、後移除舊項目 | R-FSE-04 | 已做(2026-11-29,1.1.86 已含) | `test/unit-resultWrite.test.mjs` |
-| 預設 `funRemove` 只刪實體資料夾;結果位置存在而非實體資料夾者該項失敗,不存在視為已刪除 | R-FSE-05 | 已做(2026-11-29,1.1.86 已含);`fdResult` 本身不可用時刪除項視為已刪除(限制) | `test/unit-fsError.test.mjs`(8 案) |
+| 預設 `funRemove` 只刪實體資料夾;結果位置存在而非實體資料夾者該項失敗,不存在視為已刪除 | R-FSE-05 | 已做(2026-11-29,1.1.86 已含);`fdResult` 於建構之後才不可用時刪除項視為已刪除(限制) | `test/unit-fsError.test.mjs`(8 案) |
 | 主鍵值用於本機路徑前檢查 | R-PK-01 | 已做(2026-11-29,1.1.86 已含);尾端點空白與保留裝置名亦拒,新建者各平台同一規則(晚於 1.1.94);新增與變更項先由 `w-dwdata-builder` 以同一規則判定,不合者不呼叫 `funAdd`、`funModify`(自給者亦同)而列 `failed`,訊息為建構器者(晚於 1.1.95);刪除項不受此限,預設 `funRemove` 認定既有結果夾仍依執行平台之規則(`getFpItemPrev`);Windows 上`fdDwStorage` 內既有之此類檔於全量模式留在原處而不取消該輪(晚於 1.1.91,須 wsemi 1.9.128 以上);主鍵值不是非空字串或有限數字(如 `''`、`null`、`undefined`、`NaN`)者,於比對階段取消該輪,不列入 `failed`(w-data-scheduler 之行為) | `test/unit-itemKey.test.mjs` |
 | 本套件呼叫 `srLog.info`／`error` 之拋錯與 reject 皆接住 | R-LOG-01 | 已做(2026-11-29,排程第 709、710 項下游配合,1.1.86 已含) | `test/unit-srLogFail.test.mjs` |
 | `srLog` 之函數於呼叫當下各讀一次,讀取拋錯者視為未提供 | R-LOG-02 | 已做(晚於 1.1.93):`src/readSrLog.mjs`,先於建立任何資料夾;快照亦交 w-dwdata-builder | `test/unit-srLogRead.test.mjs` |
@@ -40,11 +41,18 @@
 
 ## 依賴與版本
 
-- `w-ftp ^1.0.125`(1.0.113 起 FTP 之 `quit` 成功固定回 `'ok'`,同 SFTP;1.0.111 起錯誤訊息為固定詞彙加 `code`、`ls` 只收非空字串或未給;1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.135`(本庫用其 `isFileName`、`foldFileName`、`isPathInside`〔含 `real`〕、`fsRealPath`、`fsIsPathOverlap`、`fsGetEntryKind`、`chkFsResult`、`chkPath`、`fsRenameFileSafe`、`fsWriteText`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕;`rd.int` 與 opt 須為一般物件〔1.9.91〕;`rd.strictInt`;`rd.strictPath`〔含 `winName`〕);`w-dwdata-builder ^1.1.80`(單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果,1.1.78 起含 `compare`;`fdDwCurrent` 只收處理成功之項;1.1.79 起先判新增與變更項之主鍵值,並拒絕本身為連結之 `fdDwAttime`、`fdDwCurrent`)。
-- 安裝之版本:`wsemi` 1.9.135、`w-ftp` 1.0.125、`w-dwdata-builder` 1.1.80、`w-data-scheduler` 1.0.110(2027-01-01 查 `node_modules`)。
+- `w-ftp ^1.0.125`(1.0.113 起 FTP 之 `quit` 成功固定回 `'ok'`,同 SFTP;1.0.111 起錯誤訊息為固定詞彙加 `code`、`ls` 只收非空字串或未給;1.0.76 起其內部列舉已用 wsemi 新簽章);`wsemi ^1.9.138`(本庫用其 `isFileName`、`foldFileName`、`isPathInside`〔含 `real`〕、`fsRealPath`、`fsIsPathOverlap`、`fsGetEntryKind`〔含 `useSelfPath`、`tooLongAsNone`〕、`fsGetAbsPath`、`genTmpFilePath`、`pm2resolve`、`chkFsResult`、`chkPath`、`fsRenameFileSafe`、`fsWriteText`;資料夾判定排除掛載點型目錄連結;列舉函數第 2 參數改為 `opt`〔1.9.80〕;公開 `getOptReader`〔1.9.82〕;`rd.int` 與 opt 須為一般物件〔1.9.91〕;`rd.strictInt`;`rd.strictPath`〔含 `winName`〕);`w-dwdata-builder ^1.1.80`(單項失敗不中止本輪、`funBeforeEnd` 與 `end` 收本輪結果,1.1.78 起含 `compare`;`fdDwCurrent` 只收處理成功之項;1.1.79 起先判新增與變更項之主鍵值,並拒絕本身為連結之 `fdDwAttime`、`fdDwCurrent`)。
+- 安裝之版本:`wsemi` 1.9.138、`w-ftp` 1.0.125、`w-dwdata-builder` 1.1.80、`w-data-scheduler` 1.0.110(2027-01-02 查 `node_modules`)。
 - 套件 `version` 由發布流程決定;1.1.91 之變更:讀不到檔案狀態不當成不存在、刪除與清空後確認、寫 hash 檔失敗之固定訊息(README〈Breaking changes〉同一項)。
 
-## 最近一次驗證(dw2080,2027-01-01,資料夾路徑之檢查與定案)
+## 最近一次驗證(df2122,2027-01-02,「連結/../x」之端到端與建夾結果)
+
+- 改動:非 Windows 上資料夾含 `..` 者照系統所到之處組路徑(R-SN-03)並於交 `w-ftp` 前換成實際位置(R-WT-07)、建構時檢查 `fdDwStorageTemp`／`fdDwStorage`／`fdResult` 之建立結果(R-FSE-03)、兩個寫入目標拒絕不能建立之名稱(R-WT-01);自寫之路徑定案、連結判定、種類判定與 Promise 包裝改用 wsemi。
+- 全套 718 通過、5 略過、0 失敗;驗新行為之案對改前之 `src` 已確認轉紅。
+- Linux 容器(Node 24)跑 `unit-upLink`、`unit-paths`、`unit-prepFolder`、`unit-serverName`:74 通過、0 失敗;改前 19 紅;三處改動各自改回皆 6 紅。其餘測試檔本次未於 Linux 重跑。
+- 機械變異(改動行,177 項):首輪存活 14 項,補案後被殺 9 項、只在非 Windows 有差別而於 Linux 確認轉紅 3 項、等價 2 項。
+
+## 前次驗證(dw2080,2027-01-01,資料夾路徑之檢查與定案)
 
 - 改動:連結檢查依作業系統實際所到之處並先於建夾(R-WT-06)、不能建立之名稱於入口拒絕(R-WT-01)、相對路徑於呼叫當下定案(R-WT-05)、`timeToleranceRemove` 改用 `rd.strictInt`、僅大小寫不同之判定改用 `foldFileName`;移除 `genFixedErr`、`removeAndChk`。
 - 全套 703 通過、5 略過、0 失敗;驗新行為之案對改前之 `src` 已確認轉紅(改前沒有該兩模組之 `unit-paths` 除外)。
@@ -162,8 +170,7 @@
 
 ## 已知缺口與待辦
 
-- Windows 以外,資料夾選項含「連結/../x」者:連結檢查依系統實際所到之處判定,`w-dwdata-builder` 1.1.80 起亦同;本套件之 `splitNames`、`getFpInside` 亦以字面消去 `..` 後組路徑,與清空、列舉所到之處可能不同(既有行為,未改,回饋 `#53`)。
-- `st.fdDownloadTemp` 與 `downloadFiles` 第 2 參數不檢查不能建立之名稱(Windows),執行到建立或清空時才失敗(回饋 `#54`)。
+- `w-ftp` 1.0.125 對下載目標與 `fdDownloadTemp` 先以字面消去 `..`:本套件於轉交前換成實際位置(R-WT-07);`w-ftp` 改正後可移除 `src/toRealUp.mjs`(回饋 `#61`)。
 
 - 列舉類函數(`fsTreeFolder` 等)與 `fsSyncFolder` 內部之讀不到不在 R-FSE-06 之範圍(屬 wsemi);`fsSyncFolder` 移除已刪除之檔時若讀不到其狀態,該檔留在 `fdDwStorage` 而該輪無錯誤紀錄,下一輪再判為刪除並補做(預設 `funRemove` 對已不存在之結果夾視為已刪除;自給者會再被呼叫一次)。
 - `fsSyncFolder` 失敗時,`move-files-to-storage` 之紀錄只在訊息內有系統錯誤碼,沒有 `code` 欄(R-FSE-02)。
@@ -178,7 +185,7 @@
 - `fdResult/<id>` 為連結資料夾、或 `<id>/<id>` 位置為資料夾者,預設 `funAdd`／`funModify` 該項每輪失敗(R-FSE-04;README〈Breaking changes〉)。
 - 預設 `funAdd`／`funModify` 移除舊項目失敗而下輪前來源改回舊版者,結果夾停在新版(R-FSE-04 限制)。
 - `fdResult/<id>` 存在而非實體資料夾(檔案、連結等)或無法確認者,預設 `funRemove` 該項每輪失敗,須自行排除(R-FSE-05;README〈Breaking changes〉)。
-- `fdResult` 本身不可用(例如為檔案、目標不存在之連結)而該輪只有刪除時,各刪除項視為已刪除(R-FSE-05 限制;修前行為相同)。
+- `fdResult` 於建構之後才不可用(例如被換成檔案)而該輪只有刪除時,各刪除項視為已刪除(R-FSE-05 限制)。
 - 以鏡像方式使用 `downloadFiles` 之使用端無法得知被拒者為哪些檔(`name` 為空字串),含此類條目之輪不應據清單刪除既有檔(README〈Breaking changes〉)。
 - 非 Windows:升級前 `fdDwStorage`、`fdDwCurrent` 內若有含 `\` 之檔名須先移除(README〈Breaking changes〉);本套件不自動處理。
 

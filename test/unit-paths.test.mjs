@@ -2,12 +2,12 @@ import fs from 'fs'
 import path from 'path'
 import _ from 'lodash-es'
 import assert from 'assert/strict'
-import toAbsPath from '../src/toAbsPath.mjs'
-import chkFolderLink, { getSelfPath } from '../src/chkFolderLink.mjs'
+import toRealUp from '../src/toRealUp.mjs'
+import chkFolderLink from '../src/chkFolderLink.mjs'
 
 
-//工作資料夾之轉絕對路徑(sgud/rule R-WT-05)與連結檢查所看之項目(R-WT-06)
-//以path.win32與path.posix指定平台語意, 於任一平台皆驗得兩者; 實際檔案系統之行為見unit-folderOverlap與unit-cwd
+//交給w-ftp之資料夾之寫法(sgud/rule R-WT-07)與工作資料夾之連結檢查所看之項目(R-WT-06)
+//toRealUp以path.win32與path.posix指定平台語意, 於任一平台皆驗得兩者; 轉絕對路徑(R-WT-05)用wsemi之fsGetAbsPath, 其行為見unit-cwd與unit-upLink
 describe('paths', function() {
 
     let fdRoot = path.resolve('./test/_tmp/paths')
@@ -16,159 +16,107 @@ describe('paths', function() {
         fs.rmSync(fdRoot, { recursive: true, force: true })
     })
 
-    //fakePath, 工作目錄固定為cwd之路徑模組
-    let fakePath = (pm, cwd) => ({ ...pm, resolve: (...args) => pm.resolve(cwd, ...args) })
+    describe('toRealUp', function() {
 
-    describe('toAbsPath', function() {
-
-        let posix = fakePath(path.posix, '/w/d')
-        _.each([
-            ['./a', '/w/d/./a'],
-            ['a/b/', '/w/d/a/b/'],
-            ['lk/../a', '/w/d/lk/../a'], //..不消去: lk為連結者由其目標往上
-            ['../a', '/w/d/../a'],
-            ['.', '/w/d/.'],
-            ['/a/../b/', '/a/../b/'],
-            ['a\\b', '/w/d/a\\b'], //反斜線於此為檔名之一般字元
-            ['C:/a', '/w/d/C:/a'],
-        ], ([f, exp]) => {
-            it(`Windows以外: ${f}轉為${exp}`, function() {
-                assert.equal(toAbsPath(f, posix), exp)
+        //run, 以取實際位置之替身執行, 回傳[結果, 各次所取之路徑]
+        let run = (fp, pm, real) => {
+            let args = []
+            let r = toRealUp(fp, pm, (v) => {
+                args.push(v)
+                return real
             })
-        })
-
-        let win = fakePath(path.win32, 'D:\\w\\d')
-        _.each([
-            ['./a', 'D:\\w\\d\\a'],
-            ['a/b/', 'D:\\w\\d\\a\\b'],
-            ['x/../a', 'D:\\w\\d\\a'],
-            ['.', 'D:\\w\\d'],
-            ['/a', 'D:\\a'],
-            ['\\a', 'D:\\a'],
-            ['D:a', 'D:\\w\\d\\a'],
-            ['C:/a/../b/', 'C:/a/../b/'],
-            ['c:\\a', 'c:\\a'],
-            ['\\\\srv\\share\\a', '\\\\srv\\share\\a'],
-            ['//srv/share/a', '//srv/share/a'],
-            ['\\\\?\\C:\\a.', '\\\\?\\C:\\a.'], //以path.resolve會改變其寫法者不動
-        ], ([f, exp]) => {
-            it(`Windows: ${f}轉為${exp}`, function() {
-                assert.equal(toAbsPath(f, win), exp)
-            })
-        })
-
-        _.each([['Windows', path.win32], ['Windows以外', path.posix]], ([name, pm]) => {
-            it(`${name}: 取不到工作目錄時交回原字串而不拋錯`, function() {
-                let bad = {
-                    ...pm,
-                    resolve: () => {
-                        throw new Error('mock cwd')
-                    },
-                }
-                assert.equal(toAbsPath('./a', bad), './a')
-            })
-        })
-
-        it('未指定平台時依執行環境, 所得為絕對路徑且與系統解析原字串所得為同一項目', function() {
-            fs.mkdirSync(path.join(fdRoot, 'abs'), { recursive: true })
-            let rel = path.relative(process.cwd(), path.join(fdRoot, 'abs'))
-            let r = toAbsPath(rel)
-            assert.ok(path.isAbsolute(r))
-            assert.equal(fs.realpathSync(r), fs.realpathSync(rel))
-        })
-
-    })
-
-    describe('getSelfPath', function() {
-
-        _.each([
-            ['/a/b', '/a/b'],
-            ['/a/b/', '/a/b'],
-            ['/a/b///', '/a/b'],
-            ['/a/b/.', '/a/b'],
-            ['/a/b/.//./', '/a/b'],
-            ['/a/./b', '/a/./b'],
-            ['/a/b.', '/a/b.'], //名稱結尾為點者不動
-            ['/a/..b/', '/a/..b'],
-            ['/a/b/..', '/a/b/..'], //最末段為..者必為資料夾本身, 不需實際位置
-            ['/', '/'],
-            ['///', '/'],
-            ['/.', '/'],
-        ], ([f, exp]) => {
-            it(`Windows以外: ${f}所指之項目為${exp}, 不取實際位置`, function() {
-                let n = 0
-                let r = getSelfPath(f, path.posix, () => {
-                    n++
-                    return '/never'
-                })
-                assert.deepEqual([r, n], [exp, 0])
-            })
-        })
+            return [r, args]
+        }
 
         _.each([
             ['/w/lk/../x', '/w/lk/..', '/real', '/real/x'],
+            ['/w/lk/../x/y', '/w/lk/..', '/real', '/real/x/y'],
             ['/w/lk/../x/', '/w/lk/..', '/real', '/real/x'],
-            ['/w/lk/../x/.', '/w/lk/..', '/real', '/real/x'],
-            ['/w/lk/../y/x', '/w/lk/../y', '/real/y', '/real/y/x'],
+            ['/w/lk/../a/../x', '/w/lk/../a/..', '/real', '/real/x'], //至最後一個..為止皆取實際位置
+            ['/w/lk/..', '/w/lk/..', '/real', '/real'],
             ['/w/../x', '/w/..', '/', '/x'],
-            ['/w/a/../..', '/w/a/..', '/w', '/'],
-        ], ([f, up, real, exp]) => {
-            it(`Windows以外: ${f}之上層含.., 以上層之實際位置接上最末段`, function() {
-                let args = []
-                let r = getSelfPath(f, path.posix, (p) => {
-                    args.push(p)
-                    return real
-                })
-                assert.deepEqual([r, args], [exp, [up]])
+        ], ([fp, up, real, exp]) => {
+            it(`Windows以外: ${fp}之「${up}」換成實際位置, 其後各段照寫法接上`, function() {
+                assert.deepEqual(run(fp, path.posix, real), [exp, [up]])
             })
         })
 
-        it('Windows以外: 上層之實際位置取不到時維持原字串(由取種類者回報)', function() {
-            assert.equal(getSelfPath('/w/lk/../x/', path.posix, () => null), '/w/lk/../x')
+        _.each(['/w/x', '/w/x/', '/w/./x', '/w/..x/y', '/w/x..', '/'], (fp) => {
+            it(`Windows以外: ${fp}沒有「..」段, 原樣交回而不取實際位置`, function() {
+                assert.deepEqual(run(fp, path.posix, '/never'), [fp, []])
+            })
         })
 
-        _.each([
-            ['C:\\a\\b\\', 'C:\\a\\b'],
-            ['C:/a/b//', 'C:\\a\\b'],
-            ['C:\\a\\lk\\..\\b\\.', 'C:\\a\\b'],
-            ['C:\\', 'C:\\'],
-            ['\\\\srv\\share\\a\\', '\\\\srv\\share\\a'],
-        ], ([f, exp]) => {
-            it(`Windows: ${f}所指之項目為${exp}`, function() {
-                assert.equal(getSelfPath(f, path.win32, () => '/never'), exp)
+        it('Windows以外: 實際位置取不到時原樣交回', function() {
+            assert.deepEqual(run('/w/lk/../x', path.posix, null), ['/w/lk/../x', ['/w/lk/..']])
+        })
+
+        _.each(['C:\\w\\lk\\..\\x', 'C:/w/lk/../x', '\\\\?\\C:\\w\\x', '//srv/share/../x'], (fp) => {
+            it(`Windows: ${fp}原樣交回而不取實際位置`, function() {
+                assert.deepEqual(run(fp, path.win32, '/never'), [fp, []])
             })
+        })
+
+        it('未指定平台時依執行環境: 所得與系統解析原寫法所到者為同一資料夾, 且以字面消去「..」亦不變', function() {
+            let fd = path.join(fdRoot, 'up')
+            fs.mkdirSync(path.join(fd, 'real', 'sub'), { recursive: true })
+            fs.mkdirSync(path.join(fd, 'real', 'x'))
+            fs.mkdirSync(path.join(fd, 'x'))
+            let link = path.join(fd, 'lk')
+            fs.symlinkSync(path.join(fd, 'real', 'sub'), link, 'junction')
+            try {
+                let fp = `${link}/../x`
+                let r = toRealUp(fp)
+                assert.equal(fs.realpathSync(path.resolve(r)), fs.realpathSync(process.platform === 'win32' ? path.join(fd, 'x') : path.join(fd, 'real', 'x')))
+                assert.equal(fs.realpathSync(path.resolve(r)), fs.realpathSync.native(fp))
+            }
+            finally {
+                fs.unlinkSync(link)
+            }
         })
 
     })
 
     describe('chkFolderLink', function() {
 
-        //real(資料夾), file(檔案), link(指向real)
+        //real(資料夾), file(檔案), link(指向real), 其內之sub(資料夾)與inner(指向real/sub)
         let fd = path.join(fdRoot, 'link')
         let link = path.join(fd, 'link')
+        let inner = path.join(fd, 'real', 'inner')
 
         before(function() {
             fs.mkdirSync(path.join(fd, 'real', 'sub'), { recursive: true })
             fs.writeFileSync(path.join(fd, 'file'), 'x', 'utf8')
             fs.symlinkSync(path.join(fd, 'real'), link, 'junction')
+            fs.symlinkSync(path.join(fd, 'real', 'sub'), inner, 'junction')
         })
 
         after(function() {
+            fs.unlinkSync(inner)
             fs.unlinkSync(link)
         })
 
+        //expectLink, 須以固定訊息拋錯
+        let expectLink = (fp) => {
+            assert.throws(() => chkFolderLink(fp, 'fdX'), (err) => {
+                assert.deepEqual([err.message, err.code], ['invalid fdX: must not be a symbolic link or junction', undefined])
+                return true
+            })
+        }
+
         _.each(['', '/', '///', '/.', '/./', '/.//.'], (tail) => {
             it(`連結本身(結尾為「${tail}」)拋固定訊息, 訊息以所給鍵名稱之`, function() {
-                assert.throws(() => chkFolderLink(`${link}${tail}`, 'fdX'), (err) => {
-                    assert.deepEqual([err.message, err.code], ['invalid fdX: must not be a symbolic link or junction', undefined])
-                    return true
-                })
+                expectLink(`${link}${tail}`)
+            })
+            it(`上層含「..」之連結(結尾為「${tail}」)亦拋固定訊息`, function() {
+                expectLink(`${path.join(fd, 'real', 'sub')}/../inner${tail}`)
             })
         })
 
         _.each([
             ['資料夾', () => path.join(fd, 'real')],
             ['資料夾加分隔字元', () => `${path.join(fd, 'real')}/`],
+            ['上層含「..」之資料夾', () => `${path.join(fd, 'real', 'sub')}/../sub/`],
             ['上層為連結之資料夾', () => path.join(link, 'sub')],
             ['上層為連結而不存在者', () => path.join(link, 'none')],
             ['不存在者', () => path.join(fd, 'none', 'x')],
@@ -177,6 +125,26 @@ describe('paths', function() {
             it(`${name}不拋錯`, function() {
                 chkFolderLink(gen(), 'fdX')
             })
+        })
+
+        it('種類判不出者拋固定訊息, 系統錯誤碼設於code', function() {
+            let fp = path.join(fd, 'real')
+            let ori = fs.lstatSync
+            fs.lstatSync = (v, ...args) => {
+                if (path.resolve(v) === fp) {
+                    throw Object.assign(new Error(`EPERM: operation not permitted, lstat '${v}'`), { code: 'EPERM' })
+                }
+                return ori(v, ...args)
+            }
+            try {
+                assert.throws(() => chkFolderLink(fp, 'fdX'), (err) => {
+                    assert.deepEqual([err.message, err.code], ['invalid fdX: can not be created or used as a folder', 'EPERM'])
+                    return true
+                })
+            }
+            finally {
+                fs.lstatSync = ori
+            }
         })
 
     })

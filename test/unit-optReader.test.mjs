@@ -117,7 +117,7 @@ describe('optReader', function() {
         let keys = ['fdTagRemove', 'fdDwStorageTemp', 'fdDwStorage', 'fdDwAttime', 'fdDwCurrent', 'fdResult', 'fdTaskCpActualSrc', 'fdTaskCpSrc']
         let srcFtp = fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8')
         let code = srcFtp.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
-        assert.ok(/\btoAbsPath\(rd\.strictPath\(key, def, \{ nonBlank: true, winName: true \}\)\)/.test(code), 'rdFd須以rd.strictPath讀取並檢測(空字串、純空白、含NUL、不能建立之名稱), 再轉為絕對路徑')
+        assert.ok(/\bfsGetAbsPath\(rd\.strictPath\(key, def, \{ nonBlank: true, winName: true \}\)\)/.test(code), 'rdFd須以rd.strictPath讀取並檢測(空字串、純空白、含NUL、不能建立之名稱), 再轉為絕對路徑')
         assert.ok(!/\bchkPath\b/.test(code), 'WDwdataFtp之路徑檢測皆經rd.strictPath與readDownloadTemp, 不另自行檢測')
         for (let k of keys) {
             let n = [...code.matchAll(new RegExp(`\\brdFd\\('${k}',`, 'g'))].length
@@ -133,9 +133,9 @@ describe('optReader', function() {
     it('接線: st之快照與檢測僅於src/readSt.mjs(st.fdDownloadTemp交src/readDownloadTemp.mjs), downloadFiles與WDwdataFtp皆匯入readSt而不自行展開或讀st; downloadFiles之匯出維持為downloadFilesCore與預設匯出', function() {
         let strip = (s) => s.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n')
         let srcRt = strip(fs.readFileSync('./src/readDownloadTemp.mjs', 'utf8'))
-        assert.ok(/\bget\(st, 'fdDownloadTemp'\)/.test(srcRt) && /\bchkPath\(v, 'st\.fdDownloadTemp', \{ nonBlank: true \}\)/.test(srcRt), 'readDownloadTemp須讀st.fdDownloadTemp並以chkPath檢測(拒純空白)')
+        assert.ok(/\bget\(st, 'fdDownloadTemp'\)/.test(srcRt) && /\bchkPath\(v, 'st\.fdDownloadTemp', \{ nonBlank: true, winName: true \}\)/.test(srcRt), 'readDownloadTemp須讀st.fdDownloadTemp並以chkPath檢測(拒純空白與不能建立之名稱)')
         let srcDw = strip(fs.readFileSync('./src/downloadFiles.mjs', 'utf8'))
-        assert.ok(/\bchkPath\(fdDwStorageTemp, 'fdDwStorageTemp', \{ nonBlank: true \}\)/.test(srcDw), 'downloadFiles之第2參數(下載前被清空)須以chkPath檢測(拒純空白)')
+        assert.ok(/\bchkPath\(fdDwStorageTemp, 'fdDwStorageTemp', \{ nonBlank: true, winName: true \}\)/.test(srcDw), 'downloadFiles之第2參數(下載前被清空)須以chkPath檢測(拒純空白與不能建立之名稱)')
         let srcFtp = strip(fs.readFileSync('./src/WDwdataFtp.mjs', 'utf8'))
         for (let [name, code] of [['downloadFiles', srcDw], ['WDwdataFtp', srcFtp]]) {
             assert.ok(/import readSt from '\.\/readSt\.mjs'/.test(code), `${name}須匯入readSt`)

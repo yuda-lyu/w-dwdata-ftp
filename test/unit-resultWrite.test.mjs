@@ -279,6 +279,39 @@ describe('resultWrite', function() {
         assert.deepStrictEqual(readFiles(env.fd), [['a.txt', 'a-v2']])
     })
 
+    it('暫存檔位於結果夾內, 檔名為_result-、行程代碼、時刻與6碼亂數(36進位)而不取自主鍵值, 不與同時寫入之他行程相同', async () => {
+        let env = await prepare('tempName')
+        let names = []
+        mockMethod('copyFileSync', function(ori, h, args) {
+            if (isInFolder(args[1], env.fd)) {
+                names.push(path.basename(args[1]))
+            }
+            return ori.apply(this, args)
+        })
+        //rnds, 本輪取得之亂數(照用原值, 只記錄)
+        let rnds = []
+        let oriRandom = Math.random
+        let m = mock.method(Math, 'random', () => {
+            let r = oriRandom()
+            rnds.push(r)
+            return r
+        })
+        mocks.push({ restore: () => m.mock.restore() })
+
+        let t0 = Date.now()
+        let r = await run(env)
+        let t1 = Date.now()
+
+        assert.deepStrictEqual(sortRes(r.res), resOf({ modify: ['a.txt', 'b.txt'] }))
+        assert.deepStrictEqual(names.length, 1)
+        let s = /^_result-(\d+)-([0-9a-z]+)-([0-9a-z]+)\.tmp$/.exec(names[0])
+        assert.ok(s !== null, names[0])
+        assert.deepStrictEqual(Number(s[1]), process.pid)
+        let t = parseInt(s[2], 36)
+        assert.ok(t >= t0 && t <= t1, '第2段須為寫入當下之時刻')
+        assert.ok(rnds.some((v) => v.toString(36).slice(2, 8) === s[3]), '第3段須為亂數之36進位前6碼')
+    })
+
     it('既有結果檔為唯讀時仍以新結果取代(不改其內容, 唯讀屬性不使該項一直失敗)', async () => {
         let env = await prepare('readonly')
         fs.chmodSync(`${env.fd}/a.txt`, 0o444)
