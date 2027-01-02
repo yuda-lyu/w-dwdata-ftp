@@ -145,7 +145,7 @@
 <p>執行階段最新數據放置於fdDwStorageTemp，前次數據放置於fdDwStorage，下載完成之輪於結束前會將fdDwStorageTemp內未變更與已處理成功之檔案搬入fdDwStorage(全量模式為鏡像同步，增量模式為複製)，再清空fdDwStorageTemp；本輪取消(結果之msgCancel有值，例如取得既有數據或比對階段錯誤、'no difference')時不搬移，fdDwStorage維持前次內容，僅清空fdDwStorageTemp</p>
 <p>預設之funDownload、funAdd、funModify、funRemove之檔案操作(建立、清空、複製、寫入、改名、刪除資料夾或檔案)失敗時拋出錯誤(本套件之固定訊息如'can not delete the result folder'，不帶路徑；系統錯誤碼如'EPERM'設於錯誤之code，事件物件之error事件與srLog.error之proc-*、move-files-to-storage紀錄於錯誤帶code時另有code欄，本輪結果failed之各項只有訊息)：
 funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDownload失敗(含清空fdDwAttime或寫入其內hash檔失敗)取消本輪；結束時清空fdDwStorageTemp失敗僅記錄於srLog.error之move-files-to-storage。以有無檔案決定沿用、改用本機檔名、還原或補回時，讀不到該檔之狀態(如無權限、被占用)不當成不存在，拋'can not read the state of a file'：下載階段取消本輪，搬移階段記錄於move-files-to-storage且不同步fdDwStorage，既有檔皆不變、下輪再處理；檔名超過檔案系統上限者不可能存在於本機，視為不存在；檔名接上索引檔之副檔名(.json)後過長者不下載而列為下載失敗，其餘檔案照常。預設funRemove刪除結果夾、清空fdDwAttime與fdDwStorageTemp、移除fdDwStorageTemp內之檔案，讀不到該項目之狀態者視為失敗，不當成已刪除。
-建構時各資料夾之建立失敗不於當下回報，於該輪由上述檢查或讀取失敗現形(fdTaskCpActualSrc、fdTaskCpSrc屬w-data-scheduler)</p>
+建構時建立各工作資料夾(已為資料夾者不動；指向資料夾之連結照收，fdDwAttime與fdDwCurrent除外)，建不起來或該位置不是資料夾者reject固定訊息'invalid &lt;鍵&gt;: can not be created or used as a folder'(不帶路徑，系統錯誤碼設於code)，不下載；此前已建立之資料夾保留。建構之後才不可用者，於該輪由上述檢查或讀取失敗現形</p>
 <p>預設之funAdd與funModify先寫新結果、後移除舊檔：下載檔先複製為<code>fdResult/&lt;id&gt;</code>內之暫存檔，再改名取代<code>&lt;id&gt;</code>(目標被占用或唯讀時重試3次)，成功後才移除該資料夾內其他項目(連結只移除本身)；
 寫入(含中途)失敗時既有結果不變；移除其他項目失敗時新結果已寫入而該項仍列失敗(下輪比對仍有差異時重做)；<code>fdResult/&lt;id&gt;</code>為連結資料夾，或<code>&lt;id&gt;/&lt;id&gt;</code>位置為資料夾者，該項失敗</p>
 <p>主鍵值(檔名)用於組本機路徑前檢查(wsemi之isFileName與isPathInside)：字串化後須非空、非'.'與'..'、不含'/'、反斜線、NUL、冒號、&lt; &gt; &quot; | ? *與控制字元(0x01～0x1F)，尾端不為點或空白，且不為保留裝置名(CON、NUL、COM1等，含加副檔名者)，各平台同一規則，且組出之路徑嚴格位於該資料夾內；
@@ -559,7 +559,7 @@ funAdd、funModify、funRemove失敗者該項列為失敗、下輪重試；funDo
                 </td>
             
 
-            <td class="description last"><p>輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，詳見downloadFiles；使用預設下載函數時屬寫入目標，於建立任一資料夾前檢查，不合即reject固定訊息(不含路徑)：給了而無效(非原始字串、空字串、純空白、含NUL字元)為'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'；依實際位置(跟進junction與符號連結、8.3短名、\?\前綴)為opt.fdDwStorageTemp或其內者為'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'，為其餘7個工作資料夾之任一或其內者為'invalid st.fdDownloadTemp: must be outside of the working folders'，實際位置無從判定(懸空連結、無權限)者為'invalid st.fdDownloadTemp: must be a path whose real location can be read'；可包含工作資料夾(如為其共同之上層)。undefined與null視為未給(用w-ftp之預設'./_wftpDownloadTemp'，同受上述檢查)。自給opt.funDownload時不讀不檢查</p></td>
+            <td class="description last"><p>輸入w-ftp下載暫存區資料夾字串，經st原樣轉交downloadFiles，詳見downloadFiles；使用預設下載函數時屬寫入目標，於建立任一資料夾前檢查，不合即reject固定訊息(不含路徑)：給了而無效(非原始字串、空字串、純空白、含NUL字元)為'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid st.fdDownloadTemp: must not contain a NUL character'，於Windows路徑有一段不能建立者(同opt之資料夾鍵)為'invalid st.fdDownloadTemp: must not contain a …'；依實際位置(跟進junction與符號連結、8.3短名、\?\前綴)為opt.fdDwStorageTemp或其內者為'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'，為其餘7個工作資料夾之任一或其內者為'invalid st.fdDownloadTemp: must be outside of the working folders'，實際位置無從判定(懸空連結、無權限)者為'invalid st.fdDownloadTemp: must be a path whose real location can be read'；可包含工作資料夾(如為其共同之上層)。undefined與null視為未給(用w-ftp之預設'./_wftpDownloadTemp'，同受上述檢查)。自給opt.funDownload時不讀不檢查</p></td>
         </tr>
 
     
@@ -1759,7 +1759,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadFiles.mjs.html">downloadFiles.mjs</a>, <a href="downloadFiles.mjs.html#line113">line 113</a>
+        <a href="downloadFiles.mjs.html">downloadFiles.mjs</a>, <a href="downloadFiles.mjs.html#line114">line 114</a>
     </li></ul></dd>
     
 
@@ -2158,7 +2158,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
                 </td>
             
 
-            <td class="description last"><p>輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給；相對路徑(含預設值)於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載</p></td>
+            <td class="description last"><p>輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，於Windows路徑有一段不能建立(含&lt; &gt; : &quot; | ? *或控制字元、以點或空白結尾、為保留裝置名如con)者亦reject'invalid st.fdDownloadTemp: must not contain a …'，先於連線、清空fdDwStorageTemp與下載，undefined與null視為未給；相對路徑(含預設值)於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載</p></td>
         </tr>
 
     
@@ -2201,7 +2201,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
                 </td>
             
 
-            <td class="description last"><p>輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載；相對路徑於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載</p></td>
+            <td class="description last"><p>輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，於Windows路徑有一段不能建立(同st.fdDownloadTemp)者亦reject'invalid fdDwStorageTemp: must not contain a …'，先於連線、清空與下載；相對路徑於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載</p></td>
         </tr>
 
     
@@ -2659,7 +2659,7 @@ FTP伺服器不支援SIZE指令時w-ftp無法核對完整性而拒絕下載，�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 10:04:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Jan 02 2027 18:47:53 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

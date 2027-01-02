@@ -62,6 +62,7 @@ import chkPath from 'wsemi/src/chkPath.mjs'
 import fsDeleteFile from 'wsemi/src/fsDeleteFile.mjs'
 import fsCleanFolder from 'wsemi/src/fsCleanFolder.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
+import fsGetAbsPath from 'wsemi/src/fsGetAbsPath.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import WFtp from 'w-ftp/src/WFtp.mjs'
 import chkServerName from './chkServerName.mjs'
@@ -70,7 +71,7 @@ import readSrLog from './readSrLog.mjs'
 import readSt from './readSt.mjs'
 import holdTemp from './holdTemp.mjs'
 import readIsFile from './readIsFile.mjs'
-import toAbsPath from './toAbsPath.mjs'
+import toRealUp from './toRealUp.mjs'
 import chkFolderPlace from './chkFolderPlace.mjs'
 
 
@@ -106,8 +107,8 @@ import chkFolderPlace from './chkFolderPlace.mjs'
  * @param {String} st.username 輸入帳號字串，必給且須為非空字串，無效即於清空fdDwStorageTemp與連線前reject
  * @param {String} st.password 輸入密碼字串，必給且須為非空字串，無效即於清空fdDwStorageTemp與連線前reject
  * @param {String} [st.fdIni='./'] 輸入同步資料夾字串，預設'./'，空字串視為目前資料夾，undefined與null視為未給，其他非字串者reject固定訊息'invalid st.fdIni: must be a string'，先於清空fdDwStorageTemp與連線
- * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，先於清空fdDwStorageTemp與下載，undefined與null視為未給；相對路徑(含預設值)於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載
- * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，先於清空與下載；相對路徑於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載
+ * @param {String} [st.fdDownloadTemp] 輸入w-ftp下載暫存區資料夾字串(w-ftp先寫入暫存檔，傳完才移至目標)，經st原樣轉交WFtp，未給時用w-ftp之預設'./_wftpDownloadTemp'；依實際位置(跟進junction與符號連結、8.3短名、\\?\前綴；尚不存在者依最長之既存上層推算)不得為fdDwStorageTemp或其內(暫存檔會被當成下載成果，且下載前之清空會刪掉進行中之檔)，否則reject固定訊息'invalid st.fdDownloadTemp: must be outside of fdDwStorageTemp'且不清空、不下載(可包含fdDwStorageTemp，如為其上層)；兩者之一之實際位置無從判定(懸空連結、無權限)亦reject固定訊息'invalid st.fdDownloadTemp: must be a path whose real location can be read'或'invalid fdDwStorageTemp: must be a path whose real location can be read'；屬寫入目標，給了而無效(非原始字串、空字串、純空白、含NUL字元)即reject固定訊息'invalid st.fdDownloadTemp: must be a non-empty string'、'invalid st.fdDownloadTemp: must be a non-blank string'(純空白)、'invalid st.fdDownloadTemp: must not contain a blank path segment'(路徑之任一段為純空白，如'a/ /b')或'invalid st.fdDownloadTemp: must not contain a NUL character'(不含輸入值，不改用預設)，於Windows路徑有一段不能建立(含&lt; > : " | ? *或控制字元、以點或空白結尾、為保留裝置名如con)者亦reject'invalid st.fdDownloadTemp: must not contain a …'，先於連線、清空fdDwStorageTemp與下載，undefined與null視為未給；相對路徑(含預設值)於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載
+ * @param {String} fdDwStorageTemp 輸入最新下載檔案存放資料夾字串，下載前會被清空，須為非空白字串且不含NUL字元，否則reject固定訊息'invalid fdDwStorageTemp: must be a non-empty string'、'invalid fdDwStorageTemp: must be a non-blank string'(純空白)、'invalid fdDwStorageTemp: must not contain a blank path segment'(路徑之任一段為純空白)或'invalid fdDwStorageTemp: must not contain a NUL character'(不含輸入值)，於Windows路徑有一段不能建立(同st.fdDownloadTemp)者亦reject'invalid fdDwStorageTemp: must not contain a …'，先於連線、清空與下載；相對路徑於呼叫當下依工作目錄定案，其後改變工作目錄不影響下載
  * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)且只讀其自有屬性，非一般物件(陣列、函數、類別實例等)時各鍵視為未給；各鍵非預期之輸入(含讀取拋錯)視為未給改用預設，預設{}
  * @param {Object} [opt.srLog=null] 輸入事件紀錄物件，需提供函數info與error，各接收一紀錄物件，未提供時各自以空函數替代不進行紀錄，預設null；各函數於呼叫當下讀取一次，讀取拋錯者視為未提供；紀錄函數同步拋錯或回傳之Promise被reject者接住，不影響下載(不等待其完成)，並於console輸出固定訊息'srLog.info failed'或'srLog.error failed'(不含原錯誤)
  * @param {Integer} [opt.retry=2] 輸入各檔下載失敗後最多重試次數之非負整數，0代表不重試，預設2(各檔最多下載1+2次)
@@ -203,14 +204,14 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
     //trace, 觀察回調, 未給時為null, 不組事件物件
     let trace = getTrace({ onTrace: rd('onTrace', null, isfun, 'a function', 'null') })
 
-    //check, fdDwStorageTemp(必要參數, 下載前清空)為寫入目標: 無效(非原始字串、空字串、純空白、路徑中有一段為純空白、含NUL)即拒絕(固定訊息、不回顯值), 先於清空與下載, 不改用預設; 純空白者經路徑解析為工作目錄下名稱為空白之資料夾, 不拒即被清空
-    let msgOut = chkPath(fdDwStorageTemp, 'fdDwStorageTemp', { nonBlank: true })
+    //check, fdDwStorageTemp(必要參數, 下載前清空)為寫入目標: 無效(非原始字串、空字串、純空白、路徑中有一段為純空白、含NUL、於Windows有一段不能建立)即拒絕(固定訊息、不回顯值), 先於清空與下載, 不改用預設; 純空白者經路徑解析為工作目錄下名稱為空白之資料夾, 不拒即被清空
+    let msgOut = chkPath(fdDwStorageTemp, 'fdDwStorageTemp', { nonBlank: true, winName: true })
     if (msgOut !== '') {
         throw new Error(msgOut)
     }
 
     //檢測後轉為呼叫當下之絕對路徑(R-WT-05), 先於任何等待, 其後只用該值, 不受工作目錄之改變影響
-    fdDwStorageTemp = toAbsPath(fdDwStorageTemp)
+    fdDwStorageTemp = fsGetAbsPath(fdDwStorageTemp)
 
     //check, st無效即拒絕, 先於清空與連線
     if (rSt.msg !== '') {
@@ -224,6 +225,10 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
     if (msgTemp !== '') {
         throw new Error(msgTemp)
     }
+
+    //fdOutFtp, fdTempFtp, 交w-ftp之下載目標資料夾與下載暫存區: w-ftp對兩者先依字面消去'..', 故先換成實際位置(toRealUp, R-WT-07), 否則所下載之檔不在本函數清空、列舉之資料夾內
+    let fdOutFtp = toRealUp(fdDwStorageTemp)
+    let fdTempFtp = toRealUp(stUse.fdDownloadTemp)
 
     //secrets, 帳密, 外來錯誤文字(後端、驅動之錯誤原文)經遮罩後才輸出(dspec診斷輸出與遮罩D1、D3)
     let secrets = getDiagSecrets({ username: stUse.username, password: stUse.password })
@@ -251,10 +256,11 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
         //清空fdDwStorageTemp, 清空失敗(前輪檔案仍在)須視為整輪失敗, 否則前輪檔案會被當成本輪下載成果交出
         chkFsResult(fsCleanFolder(fdDwStorageTemp), `can not clean the folder fdDwStorageTemp`)
 
-        //newFtp, 以檢測通過之快照建立連線物件(含fdDownloadTemp, 未給時已代入w-ftp之預設), 使w-ftp所用即所檢測
+        //newFtp, 以檢測通過之快照建立連線物件(fdDownloadTemp未給時已代入w-ftp之預設), 使w-ftp所用即所檢測
         let newFtp = () => {
             return WFtp({
                 ...stUse,
+                fdDownloadTemp: fdTempFtp,
                 timeLimit: timeFile,
             })
         }
@@ -374,7 +380,7 @@ let downloadFilesCore = async(st, fdDwStorageTemp, opt = {}, useShowLog = true, 
             let namesListed = uniq(map(items, 'name'))
 
             //names, 伺服器回報之名稱用於本機路徑前檢查(單一擁有者chkServerName), 不合者不下載、不寫入任何檔, 列入failed且不回顯名稱
-            let { items: targets, invalid, clash } = chkServerName.splitNames(fdDwStorageTemp, namesListed)
+            let { items: targets, invalid, clash } = chkServerName.splitNames(fdOutFtp, namesListed)
             namesRejected = [...invalid, ...clash]
             if (trace) {
                 trace('ls', { num: size(targets) })
@@ -662,7 +668,7 @@ export default downloadFiles
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 10:04:59 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Jan 02 2027 18:47:53 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
